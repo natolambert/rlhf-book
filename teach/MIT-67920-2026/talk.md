@@ -24,6 +24,7 @@ custom_css: talk.css
 
 <div class="colloquium-title-meta">
 <p class="colloquium-title-name">Nathan Lambert</p>
+<p>Executive Director, Trillium Labs</p>
 </div>
 ---
 
@@ -376,6 +377,28 @@ A process management library (e.g., Ray) coordinates data flow between them. Mod
 
 ---
 
+## How the system maps onto Ray
+
+Several open-source trainers (Open Instruct, verl, OpenRLHF, SkyRL, slime, ROLL) lay the system out the same way on [Ray](https://docs.ray.io):
+
+<div class="mdp-table">
+
+| Piece | How it is built |
+|---|---|
+| **Learner** | One Ray actor (a long-lived remote process) per training GPU. FSDP, DeepSpeed, or Megatron runs inside. |
+| **Sampler** | One Ray actor per inference engine (vLLM or SGLang). |
+| **Placement** | Placement groups pin each actor to its GPUs. |
+| **Controller** | One Python loop that calls the actors. |
+| **Data** | Queues, the object store, or a key-value store carry prompts out and rollouts back. |
+| **Weights** | Not through Ray: broadcast from learner to engine over NCCL. |
+| **Staleness** | Bounded by queue size, or by dropping rollouts more than $N$ steps old. |
+
+</div>
+
+Ray is not required: PipelineRL and prime-rl use plain processes that talk over HTTP, files, or ZMQ.
+
+---
+
 
 <!-- columns: 45/55 -->
 <!-- valign: center -->
@@ -442,7 +465,8 @@ The canonical reference for inflight weight updates is **PipelineRL** [@piche202
 
 ```python
 # 1. Sample completions on the inference engine (pseudocode)
-input_ids, completion_mask = sampler.generate(prompts, n=G)
+#    Optional: keep the sampler's per-token log-probs (no gradients)
+input_ids, completion_mask, sampler_logprobs = sampler.generate(prompts, n=G)
 
 # 2. Score them, then center within each group
 rewards = verifier(prompts, input_ids)                  # (B*G,)
@@ -751,6 +775,21 @@ The last step uses that a constant does not change a covariance: $\text{Cov}(X, 
 
 ---
 
+## Summary: How score centering is computed
+
+Plain policy gradient uses the score of the sampled token. Score centering subtracts, at every position, the sampler-weighted average score over the vocabulary:
+
+$$\hat{g}_{\text{centered}} = \frac{1}{N} \sum_{i=1}^{N} A_i \sum_{t=1}^{T} \Big( \underbrace{\boldsymbol{\xi}_{a_{i,t}}}_{\text{sampled token}} - \underbrace{\sum_{v \in \mathcal{V}} q_v \, \boldsymbol{\xi}_v}_{\bar{\boldsymbol{\xi}}\text{, all tokens}} \Big)$$
+
+As a loss, this is one extra term per position, with $q$ held constant (no gradient):
+
+$$\ell_t = -A \Big( \log p_{a_t} - \sum_{v \in \mathcal{V}} q_v \log p_v \Big)$$
+
+- The learner already computes $\log p_v$ for every token. The only new input is the sampler's $q$.
+- Storing all of $q$ per position is too expensive, so the sum is approximated: the sampler's top-$k$ log-probs ($k = 128$ in the paper), or a few tokens drawn from $q$ (8 in Tinker).
+
+---
+
 ## Score centering complements other interventions like importance sampling
 
 <!-- cite-right: marek2026score -->
@@ -929,6 +968,27 @@ Even since DeepSeek R1 / GRPO, algorithmic innovation is very minimal.
 
 RL in industry is often more brute force than clever/insightful.
 
+
+---
+
+## Major open problems in post-training
+
+- **Harness specialization and design** -- How do we design environments for context management that enable new paradigms of using LLMs?
+- **Character training** -- How do we create the personality of models and how does this impact safety, trust, and diffusion of LLMs?
+- **Open-source RL environments** -- How do we create scalable, open data methods?
+- **Reasoning efficiency in RL** -- How do we control and manipulate the reasoning efficiency of LLMs?
+- **Scaling laws for RL** -- How do we design principled experimentation methodology for large-scale post-training?
+- **Multi-agent scaling laws** -- What are the main axes of inquiry into multi-LLM systems and collaborations?
+
+---
+
+## At **Trillium Labs** we aim to solve the open post-training problems and help the scientific community transition to the new era of AI research
+
+The goals we have in building new research infrastructure & recipes: 
+- Establish an area of study (e.g. empirical character training in RL)
+- Establish the language used to understand something (e.g. RLVR with Tülu 3)
+- Build datasets, or models, that are re-used (e.g. enable AI safety non-profits)
+- Change how people think about a problem facing LLMs (likely the hardest)
 
 ---
 
