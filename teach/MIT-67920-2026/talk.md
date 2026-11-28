@@ -218,31 +218,6 @@ Most RL algorithms used today are variations on this computation.
 
 ---
 
-## Computing log-probabilities (expanded)
-
-The fundamental building block: per-token log-probabilities from the policy. 
-
-```python
-# Forward pass through the model
-logits = model(input_ids).logits              # (B, L, vocab_size)
-
-# Autoregressive shift: logit at position t predicts token at t+1
-logits = logits[:, :-1, :]                    # (B, L-1, vocab_size)
-labels = input_ids[:, 1:]                     # (B, L-1)
-completion_mask = completion_mask[:, 1:]       # (B, L-1)
-
-# Per-token log-probs
-log_probs = logits.log_softmax(dim=-1)        # (B, L-1, vocab_size)
-token_log_probs = log_probs.gather(dim=-1, index=labels.unsqueeze(-1)).squeeze(-1) # (B, L-1)
-
-# Per-sequence log-prob: sum over completion tokens
-seq_log_probs = (token_log_probs * completion_mask).sum(dim=-1)  # (B,)
-```
-
-Everything in log-space to avoid numerical underflow from multiplying many small probabilities.
-
----
-
 ## The REINFORCE loss in code
 
 The simplest policy gradient loss:
@@ -1008,6 +983,33 @@ nathan@natolambert.com
 </div>
 
 Math/code simply verifiable RL needed prompts and answer checkers. Agentic RL needs **environments**: containers, real file systems, services, verification tests [@ivison2026tmax].
+
+---
+
+
+<!-- after: references -->
+## Computing log-probabilities (expanded)
+
+The fundamental building block: per-token log-probabilities from the policy. 
+
+```python
+# Forward pass through the model
+logits = model(input_ids).logits              # (B, L, vocab_size)
+
+# Autoregressive shift: logit at position t predicts token at t+1
+logits = logits[:, :-1, :]                    # (B, L-1, vocab_size)
+labels = input_ids[:, 1:]                     # (B, L-1)
+completion_mask = completion_mask[:, 1:]       # (B, L-1)
+
+# Per-token log-probs
+log_probs = logits.log_softmax(dim=-1)        # (B, L-1, vocab_size)
+token_log_probs = log_probs.gather(dim=-1, index=labels.unsqueeze(-1)).squeeze(-1) # (B, L-1)
+
+# Per-sequence log-prob: sum over completion tokens
+seq_log_probs = (token_log_probs * completion_mask).sum(dim=-1)  # (B,)
+```
+
+Everything in log-space to avoid numerical underflow from multiplying many small probabilities.
 
 ---
 
