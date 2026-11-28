@@ -291,14 +291,6 @@ Positive advantage → increase probability. Negative → decrease.
 
 ---
 
-## On-policy vs. off-policy
-
-Policy-gradient theory is built on the assumption of on-policy data -- from the current model weights in the training framework of the LLM. 
-
-As models get bigger, this is hard because: sampling is expensive, sampling is dominated by long-trail generations, most people use separate systems for inference v training, moving large model weights around is slow, inference weights can be further quantized for speed relative to training weights, multi-cluster deployments, etc.
-
----
-
 ## Synchronous: Share generation and training
 
 <!-- cite-right: noukhovitch2024asynchronous -->
