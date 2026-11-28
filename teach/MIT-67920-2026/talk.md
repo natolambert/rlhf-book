@@ -326,7 +326,7 @@ A process management library (e.g., Ray) coordinates data flow between them. Mod
 
 ## How the system maps onto Ray
 
-Several open-source trainers (Open Instruct, verl, OpenRLHF, SkyRL, slime, ROLL) lay the system out the same way on [Ray](https://docs.ray.io):
+Several open-source trainers (Open Instruct, verl, OpenRLHF, SkyRL, slime, ROLL) share a common layout on [Ray](https://docs.ray.io). The details vary:
 
 <div class="mdp-table">
 
@@ -335,10 +335,10 @@ Several open-source trainers (Open Instruct, verl, OpenRLHF, SkyRL, slime, ROLL)
 | **Learner** | One Ray actor (a long-lived remote process) per training GPU. FSDP, DeepSpeed, or Megatron runs inside. |
 | **Sampler** | One Ray actor per inference engine (vLLM or SGLang). |
 | **Placement** | Placement groups pin each actor to its GPUs. |
-| **Controller** | One Python loop that calls the actors. |
-| **Data** | Queues, the object store, or a key-value store carry prompts out and rollouts back. |
-| **Weights** | Not through Ray: broadcast from learner to engine over NCCL. |
-| **Staleness** | Bounded by queue size, or by dropping rollouts more than $N$ steps old. |
+| **Controller** | One Python loop drives training. In async mode, generation runs in its own loop. |
+| **Data** | Varies: Ray queues, the object store, a key-value store, or HTTP to the engine. |
+| **Weights** | Usually not through Ray: broadcast from learner to engine over NCCL. |
+| **Staleness** | Varies: queue size, dropping rollouts more than $N$ steps old, or no hard bound. |
 
 </div>
 
