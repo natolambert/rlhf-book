@@ -135,26 +135,6 @@ Two implementation-level views of this MDP: **token-level** (each token is a sep
 
 ---
 
-## Agentic RL complicates the MDP
-
-<div class="mdp-table">
-
-| MDP concept | RLVR | Agentic RL |
-|-------------|------|------------|
-| State $s_t$ | Prompt + tokens so far | Context (prompt + tokens + tool outputs), plus hidden environment state (files, services, other users) |
-| Action $a_t$ | Next token | Next token (many are tool calls) |
-| Transition | Deterministic-ish: append token | More stochastic: the environment runs the call and appends its output |
-| Episode | One prompt → completion | Many turns; [Inkling 2 Small](https://thinkingmachines.ai/news/inkling-2-small)'s p99 rollout takes 4 hours |
-| Terminal reward | Verifier on the final answer | Tests on the final state of the environment |
-| Loss | Every completion token | Tool-output tokens are masked: the model must not learn to predict the environment |
-
-</div>
-
-Math/code simply verifiable RL needed prompts and answer checkers. Agentic RL needs **environments**: containers, real file systems, services, verification tests [@ivison2026tmax].
-
----
-
-
 <!-- class: diagram-md -->
 ## RL for LLMs: RLVR
 
@@ -1007,6 +987,27 @@ nathan@natolambert.com
 <!-- layout: section-break -->
 
 ## Extra slides
+
+---
+
+
+<!-- after: references -->
+## Agentic RL complicates the MDP
+
+<div class="mdp-table">
+
+| MDP concept | RLVR | Agentic RL |
+|-------------|------|------------|
+| State $s_t$ | Prompt + tokens so far | Context (prompt + tokens + tool outputs), plus hidden environment state (files, services, other users) |
+| Action $a_t$ | Next token | Next token (many are tool calls) |
+| Transition | Deterministic-ish: append token | More stochastic: the environment runs the call and appends its output |
+| Episode | One prompt → completion | Many turns; [Inkling 2 Small](https://thinkingmachines.ai/news/inkling-2-small)'s p99 rollout takes 4 hours |
+| Terminal reward | Verifier on the final answer | Tests on the final state of the environment |
+| Loss | Every completion token | Tool-output tokens are masked: the model must not learn to predict the environment |
+
+</div>
+
+Math/code simply verifiable RL needed prompts and answer checkers. Agentic RL needs **environments**: containers, real file systems, services, verification tests [@ivison2026tmax].
 
 ---
 
