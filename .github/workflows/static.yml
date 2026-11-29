@@ -8,7 +8,6 @@ on:
       - "teach/**"
       - "Makefile"
       - "pyproject.toml"
-      - "uv.lock"
       - ".github/workflows/static.yml"
   pull_request:
     branches: ["main"]
@@ -17,7 +16,6 @@ on:
       - "teach/**"
       - "Makefile"
       - "pyproject.toml"
-      - "uv.lock"
       - ".github/workflows/static.yml"
   workflow_dispatch:
 
@@ -29,7 +27,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       deployments: write
@@ -38,8 +36,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      # Changes that can't affect the print formats (PDF/EPUB/Kindle/DOCX) —
-      # slides, page templates, JS/CSS, sitemap/llms generators — skip the
+      # Changes that can't affect the print formats (PDF/EPUB/Kindle/cheatsheet) —
+      # slides, page templates, JS, redirects, sitemap/llms generators — skip the
       # slow TeX/pandoc path and reuse the published book artifacts instead.
       # The negation list is deliberately the *known HTML-only* files, so an
       # unrecognized book/** file fails open into a full build.
@@ -58,12 +56,13 @@ jobs:
           predicate-quantifier: 'every'
           filters: |
             print:
-              - '{book/**,Makefile,pyproject.toml,uv.lock,.github/workflows/static.yml}'
+              - '{book/**,Makefile,.github/workflows/static.yml}'
               - '!book/templates/course.html'
               - '!book/templates/library.html'
               - '!book/templates/404.html'
               - '!book/templates/chapter.html'
               - '!book/templates/html.html'
+              - '!book/templates/footer.html'
               # NOTE: style.css is deliberately NOT excluded -- epub.html
               # inlines it via $style.css()$, so it affects the ebooks.
               - '!book/templates/*.js'
@@ -72,56 +71,36 @@ jobs:
               - '!book/scripts/generate_llms.py'
               - '!book/scripts/generate_library.py'
               - '!book/scripts/serve.py'
+              - '!book/rl-cheatsheet/index.html'
               - '!book/data/**'
               - '!book/preorder/**'
+              - '!book/code/**'
+              - '!book/_redirects'
+              - '!book/robots.txt'
+              - '!book/favicon.ico'
 
       - name: Setup Pandoc
         uses: pandoc/actions/setup@main
         with:
           version: 3.7.0.2
 
-      - name: Prepare TeX Live cache directory
-        if: steps.changes.outputs.print != 'false'
-        run: sudo mkdir -p /usr/local/texlive && sudo chown -R $(whoami) /usr/local/texlive
-
-      - name: Cache TeX Live
-        if: steps.changes.outputs.print != 'false'
-        uses: actions/cache@v5
-        id: cache-texlive
-        with:
-          path: /usr/local/texlive
-          # Manual version: bump when changing the tlmgr package list below.
-          # (Previously keyed on a hash of this file, which re-installed TeX
-          # Live on every workflow edit.)
-          key: texlive-macos-v1
-
-      - name: Install brew dependencies
+      - name: Install pandoc-crossref
         run: |
-          # brew update # (slow) uncomment this for minor version updates if needed to debug other issues
-          brew install make
-          brew install pandoc-crossref
-          brew install poppler
-          # Only install TeX if not cached (and skip entirely when no print-affecting files changed)
-          if [ "${{ steps.changes.outputs.print }}" != "false" ] && [ "${{ steps.cache-texlive.outputs.cache-hit }}" != "true" ]; then
-            echo "Cache miss - installing TeX Live..."
-            brew install --cask basictex
-            eval "$(/usr/libexec/path_helper)"
-            sudo tlmgr update --self
-            # Install pdflatex packages (comes with basictex, but ensure dependencies)
-            sudo tlmgr install collection-fontsrecommended collection-latexextra standalone
-          else
-            echo "Cache hit - skipping TeX Live installation"
-          fi
+          curl -fsSL https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.20/pandoc-crossref-Linux-X64.tar.xz \
+            | sudo tar -xJ -C /usr/local/bin pandoc-crossref
 
-      - name: Set up LaTeX PATH
+      - name: Install LaTeX and poppler
         if: steps.changes.outputs.print != 'false'
         run: |
-          # Find the actual texlive bin directory (varies by year/arch)
-          TEXLIVE_BIN=$(find /usr/local/texlive -type d -name "bin" -exec find {} -type d -name "*-darwin" \; 2>/dev/null | head -1)
-          echo "Found TeX Live bin: $TEXLIVE_BIN"
-          echo "$TEXLIVE_BIN" >> $GITHUB_PATH
-          # Also add the standard symlink path in case it exists
-          echo "/Library/TeX/texbin" >> $GITHUB_PATH
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            poppler-utils \
+            texlive-latex-base \
+            texlive-latex-recommended \
+            texlive-latex-extra \
+            texlive-fonts-recommended \
+            texlive-lang-english \
+            lmodern
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v8.2.0
@@ -138,6 +117,18 @@ jobs:
           rm -rf build
           mkdir -p build/html
 
+      # Kindle math PNGs are content-addressed by equation SHA-1 inside
+      # book/scripts/kindle-math.lua; caching avoids re-rendering hundreds of
+      # equations via pdflatex + pdftoppm on every print build.
+      - name: Cache Kindle math renders
+        if: steps.changes.outputs.print != 'false'
+        uses: actions/cache@v5
+        with:
+          path: build/kindle-math-cache
+          key: kindle-math-v1-${{ hashFiles('book/chapters/**', 'book/scripts/kindle-math.lua') }}
+          restore-keys: |
+            kindle-math-v1-
+
       # Slide decks are content-addressed (see the teach rules in the
       # Makefile): restoring build/html/teach plus the stamps lets make skip
       # every deck whose inputs didn't change. restore-keys means a partial
@@ -149,33 +140,39 @@ jobs:
           path: |
             build/html/teach
             build/.teach-stamps
-          key: teach-v1-${{ hashFiles('teach/**', 'uv.lock', 'Makefile') }}
+          key: teach-v2-${{ hashFiles('teach/**', 'pyproject.toml') }}
           restore-keys: |
-            teach-v1-
+            teach-v2-
 
       - name: Build book (HTML, PDF, EPUB, Kindle)
         if: steps.changes.outputs.print != 'false'
+        env:
+          UV_NO_SYNC: "1"
         run: |
-          make -j3
+          make -j4 web-book
           make files
 
       # Cloudflare Pages deploys are full-site snapshots, so the book artifacts
       # must exist in build/html even when we don't rebuild them. Reuse the
-      # currently published ones.
+      # currently published ones (in parallel; wait on each PID so errors fail).
       - name: Build site (no print-affecting changes, reuse published book artifacts)
         if: steps.changes.outputs.print == 'false'
+        env:
+          UV_NO_SYNC: "1"
         run: |
-          make -j3 html
+          make -j4 html
           make files
           mkdir -p build/html/rl-cheatsheet
-          curl -fsSL https://rlhfbook.com/book.pdf -o build/html/book.pdf
-          curl -fsSL https://rlhfbook.com/book.epub -o build/html/book.epub
-          curl -fsSL https://rlhfbook.com/book.kindle.epub -o build/html/book.kindle.epub
-          curl -fsSL https://rlhfbook.com/rl-cheatsheet/ -o build/html/rl-cheatsheet/index.html
-          curl -fsSL https://rlhfbook.com/rl-cheatsheet/inside_cover_back.pdf -o build/html/rl-cheatsheet/inside_cover_back.pdf
+          curl -fsSL https://rlhfbook.com/book.pdf -o build/html/book.pdf & p1=$!
+          curl -fsSL https://rlhfbook.com/book.epub -o build/html/book.epub & p2=$!
+          curl -fsSL https://rlhfbook.com/book.kindle.epub -o build/html/book.kindle.epub & p3=$!
+          curl -fsSL https://rlhfbook.com/rl-cheatsheet/inside_cover_back.pdf -o build/html/rl-cheatsheet/inside_cover_back.pdf & p4=$!
+          wait $p1 && wait $p2 && wait $p3 && wait $p4
 
       - name: Build teaching slides
-        run: make -j3 teach
+        env:
+          UV_NO_SYNC: "1"
+        run: make -j4 teach
 
       - name: Build Pagefind search index
         run: npx --yes pagefind --site build/html --glob "c/**/*.html"

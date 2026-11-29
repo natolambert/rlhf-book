@@ -93,11 +93,14 @@ ECHO_BUILT = @echo "$@ was built\n"
 # Basic actions
 ####################################################################################################
 
-.PHONY: all book clean epub html pdf docx nested_html latex kindle validate-ebooks rl-cheatsheet pagefind teach serve
+.PHONY: all book web-book clean epub html pdf docx nested_html latex kindle validate-ebooks rl-cheatsheet pagefind teach serve
 
 all:	book
 
 book:	epub kindle html pdf docx rl-cheatsheet validate-ebooks
+
+# Formats published on rlhfbook.com (skips unused docx in CI)
+web-book:	epub kindle html pdf rl-cheatsheet validate-ebooks
 
 clean:
 	$(RMDIR_CMD) $(BUILD)
@@ -346,17 +349,15 @@ teach_source = $(firstword $(wildcard teach/$(1)/talk.md teach/$(1)/slides.md))
 COLLOQUIUM = uv run --extra teach colloquium
 
 # Deck builds are content-addressed so CI can cache them: each successful
-# build writes a stamp hashing the deck's inputs (source .md, local assets
-# and refs.bib -- the whole talk directory for standalone talks -- plus
-# uv.lock for the colloquium pin, and this Makefile for recipe changes).
-# When the stamp matches and the outputs exist, the deck is skipped. On a
-# stamp miss the cached outputs are deleted before rebuilding so a silent
+# build writes a stamp hashing the deck's inputs (source .md, referenced
+# assets, custom_css, local refs.bib, and pyproject.toml for the colloquium
+# pin). When the stamp matches and the outputs exist, the deck is skipped. On
+# a stamp miss the cached outputs are deleted before rebuilding so a silent
 # export failure or removed asset can never ship stale files. CI caches
 # $(BUILD)/html/teach together with $(TEACH_STAMP_DIR); mtimes are useless
 # after checkout/cache-restore, hence hashes instead of make deps.
 TEACH_STAMP_DIR = $(BUILD)/.teach-stamps
-# teach_hash(files, find-paths): stable content hash of a deck's inputs.
-teach_hash = { shasum -a 256 $(1) uv.lock Makefile; find $(2) -type f -exec shasum -a 256 {} + 2>/dev/null | LC_ALL=C sort; } | shasum -a 256 | cut -d' ' -f1
+DECK_ASSETS = uv run --extra teach python teach/scripts/deck_assets.py
 
 teach: $(foreach d,$(TEACH_DIRS),teach-$(d)) course-lectures extras-lectures
 	@# Prune outputs for talks that no longer exist (a restored cache may carry them)
@@ -399,54 +400,54 @@ teach-assets:
 
 teach-%:
 	@mkdir -p $(BUILD)/html/teach/$* $(TEACH_STAMP_DIR)
-	@out=$(BUILD)/html/teach/$*; stamp=$(TEACH_STAMP_DIR)/talk-$*.sha; \
-	cur=$$($(call teach_hash,$(call teach_source,$*),teach/$*)); \
+	@src=$(call teach_source,$*); out=$(BUILD)/html/teach/$*; stamp=$(TEACH_STAMP_DIR)/talk-$*.sha; \
+	cur=$$($(DECK_ASSETS) hash $$src); \
 	if [ "$$(cat $$stamp 2>/dev/null)" = "$$cur" ] && [ -s $$out/index.html ] && [ -s $$out/slides.pdf ]; then \
 		echo "Cached teach/$* (inputs unchanged)"; \
 	else \
 		rm -f $$stamp $$out/index.html $$out/slides.pdf; rm -rf $$out/assets; \
-		{ $(COLLOQUIUM) build $(call teach_source,$*) -o $$out/ && \
+		{ $(COLLOQUIUM) build $$src -o $$out/ && \
 		  ( cd $$out && for f in *.html; do [ "$$f" != "index.html" ] && mv "$$f" index.html || true; done ) && \
 		  [ -s $$out/index.html ] && \
-		  $(COLLOQUIUM) export $(call teach_source,$*) -o $$out/slides.pdf && \
+		  $(COLLOQUIUM) export $$src -o $$out/slides.pdf && \
 		  [ -s $$out/slides.pdf ] && \
-		  { [ ! -d teach/$*/assets ] || cp -r teach/$*/assets $$out/; } && \
+		  $(DECK_ASSETS) copy $$src $$out && \
 		  echo "$$cur" > $$stamp && \
 		  echo "Built teach/$*"; } || { echo "FAILED teach/$* (missing output or export error)" >&2; exit 1; }; \
 	fi
 
 course-lecture-%:
 	@mkdir -p $(BUILD)/html/teach/course/$* $(TEACH_STAMP_DIR)
-	@out=$(BUILD)/html/teach/course/$*; stamp=$(TEACH_STAMP_DIR)/course-$*.sha; \
-	cur=$$($(call teach_hash,teach/course/$*.md,teach/course/assets teach/course/refs.bib)); \
+	@src=teach/course/$*.md; out=$(BUILD)/html/teach/course/$*; stamp=$(TEACH_STAMP_DIR)/course-$*.sha; \
+	cur=$$($(DECK_ASSETS) hash $$src); \
 	if [ "$$(cat $$stamp 2>/dev/null)" = "$$cur" ] && [ -s $$out/index.html ] && [ -s $$out/slides.pdf ]; then \
 		echo "Cached teach/course/$* (inputs unchanged)"; \
 	else \
 		rm -f $$stamp $$out/index.html $$out/slides.pdf; rm -rf $$out/assets; \
-		{ $(COLLOQUIUM) build teach/course/$*.md -o $$out/ && \
+		{ $(COLLOQUIUM) build $$src -o $$out/ && \
 		  ( cd $$out && for f in *.html; do [ "$$f" != "index.html" ] && mv "$$f" index.html || true; done ) && \
 		  [ -s $$out/index.html ] && \
-		  $(COLLOQUIUM) export teach/course/$*.md -o $$out/slides.pdf && \
+		  $(COLLOQUIUM) export $$src -o $$out/slides.pdf && \
 		  [ -s $$out/slides.pdf ] && \
-		  { [ ! -d teach/course/assets ] || cp -r teach/course/assets $$out/; } && \
+		  $(DECK_ASSETS) copy $$src $$out && \
 		  echo "$$cur" > $$stamp && \
 		  echo "Built teach/course/$*"; } || { echo "FAILED teach/course/$* (missing output or export error)" >&2; exit 1; }; \
 	fi
 
 extras-lecture-%:
 	@mkdir -p $(BUILD)/html/teach/extras/$* $(TEACH_STAMP_DIR)
-	@out=$(BUILD)/html/teach/extras/$*; stamp=$(TEACH_STAMP_DIR)/extras-$*.sha; \
-	cur=$$($(call teach_hash,teach/extras/$*.md,teach/extras/assets teach/extras/refs.bib)); \
+	@src=teach/extras/$*.md; out=$(BUILD)/html/teach/extras/$*; stamp=$(TEACH_STAMP_DIR)/extras-$*.sha; \
+	cur=$$($(DECK_ASSETS) hash $$src); \
 	if [ "$$(cat $$stamp 2>/dev/null)" = "$$cur" ] && [ -s $$out/index.html ] && [ -s $$out/slides.pdf ]; then \
 		echo "Cached teach/extras/$* (inputs unchanged)"; \
 	else \
 		rm -f $$stamp $$out/index.html $$out/slides.pdf; rm -rf $$out/assets; \
-		{ $(COLLOQUIUM) build teach/extras/$*.md -o $$out/ && \
+		{ $(COLLOQUIUM) build $$src -o $$out/ && \
 		  ( cd $$out && for f in *.html; do [ "$$f" != "index.html" ] && mv "$$f" index.html || true; done ) && \
 		  [ -s $$out/index.html ] && \
-		  $(COLLOQUIUM) export teach/extras/$*.md -o $$out/slides.pdf && \
+		  $(COLLOQUIUM) export $$src -o $$out/slides.pdf && \
 		  [ -s $$out/slides.pdf ] && \
-		  { [ ! -d teach/extras/assets ] || cp -r teach/extras/assets $$out/; } && \
+		  $(DECK_ASSETS) copy $$src $$out && \
 		  echo "$$cur" > $$stamp && \
 		  echo "Built teach/extras/$*"; } || { echo "FAILED teach/extras/$* (missing output or export error)" >&2; exit 1; }; \
 	fi
