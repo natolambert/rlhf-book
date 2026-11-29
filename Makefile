@@ -99,8 +99,8 @@ all:	book
 
 book:	epub kindle html pdf docx rl-cheatsheet validate-ebooks
 
-# Formats published on rlhfbook.com (skips unused docx in CI)
-web-book:	epub kindle html pdf rl-cheatsheet validate-ebooks
+# Formats published on rlhfbook.com (skips unused docx in CI; pdf first so it starts immediately under -j)
+web-book:	pdf epub kindle html rl-cheatsheet validate-ebooks
 
 clean:
 	$(RMDIR_CMD) $(BUILD)
