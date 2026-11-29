@@ -25,7 +25,154 @@ custom_css: talk.css
 <div class="colloquium-title-meta">
 <p class="colloquium-title-name">Nathan Lambert</p>
 <p>Executive Director, Trillium Labs</p>
+<p><a href="https://rlhfbook.com/mit-2026">rlhfbook.com/mit-2026</a></p>
 </div>
+---
+
+<!-- class: fig-below -->
+
+## What is post-training
+
+Post-training is a more complete set of techniques and best practices to make base, next-token language models more useful for downstream tasks.
+
+Three optimization methods: **Supervised Finetuning (SFT)**, **preference finetuning / human feedback / RLHF**, and **Reinforcement Learning with Verifiable Rewards (RLVR)**.
+
+<div class="fig">
+<img src="assets/post-training-rounds.png" alt="Modern post-training: a base model is aligned over N rounds of new synthetic completions, scored by a reward model or LLM judge and optimized with DPO, PPO, or rejection sampling, before the final model">
+<p class="fig-caption">Modern post-training with many rounds (<a href="https://rlhfbook.com/c/03-training-overview#canonical-training-recipes">RLHF Book, ch. 3</a>)</p>
+</div>
+
+---
+
+## What is post-training
+
+Post-training is a more complete set of techniques and best practices to make base, next-token language models more useful for downstream tasks.
+
+Three optimization methods: **Supervised Finetuning (SFT)**, **preference finetuning / human feedback / RLHF**, and **Reinforcement Learning with Verifiable Rewards (RLVR)**.
+
+
+The term originated at OpenAI and was first used publicly in a prominent fashion with the release of GPT-4 in 2023:
+
+> "GPT-4 is a Transformer-based model pre-trained to predict the next token in a document. The post-training alignment process results in improved performance on measures of factuality and adherence to desired behavior."
+
+---
+
+## Training a model in three stages
+
+<div class="train-pipeline">
+<div class="train-stage">Pre-training</div>
+<div class="train-arrow">→</div>
+<div class="train-stage">Mid-training / SFT</div>
+<div class="train-arrow">→</div>
+<div class="train-stage">RL</div>
+<div class="train-note train-note--pre">
+<ul>
+<li>Large-scale web text</li>
+<li>Creates the <strong>base model</strong>: the foundation of knowledge</li>
+</ul>
+</div>
+<div class="train-note train-note--mid">
+<ul>
+<li>Highest-quality web text, plus reasoning traces that start teaching chain-of-thought behavior; crucial to scaling RL well</li>
+<li>Strongly overlaps with <strong>SFT</strong> (supervised finetuning), the first post-training stage, trained on full reasoning traces to prepare for RL</li>
+<li>Unclear whether a "true base model" with minimal CoT ability still exists, publicly or inside labs</li>
+</ul>
+</div>
+<div class="train-note train-note--rl">
+<ul>
+<li>Agentic RL across ~1M environments; big runs use 10K+ GPUs for weeks at a time</li>
+<li>On balance RL now uses more compute than pre-training, much of it inference for rollouts: <a href="https://reflection.ai/blog/introducing-beam">Beam</a> pre-trained on 6,144 GB300s for under four weeks, then ran RL on 10.5K GB300s for four weeks with 100M+ rollouts</li>
+</ul>
+</div>
+</div>
+
+---
+
+## Canonical recipes over time in post-training
+
+The shape of a post-training recipe has changed more in the last year than in the prior three.
+
+- **2022–2023 (InstructGPT):** 3 stages — SFT → reward model → RL.
+- **2024 (Llama 3, Tülu 3, etc.):** maturing of InstructGPT, added more stages, added RLVR.
+- **2025 (DeepSeek R1):** reasoning makes large-scale RL the centerpiece.
+- **2026 (MiMo-V2-Flash):** recipes fragment into *many specialist models* that are merged back into one.
+
+---
+
+<!-- columns: 40/60 -->
+<!-- class: fig-right -->
+
+## InstructGPT (Mar. 2022) — the canonical 3 steps
+
+- **SFT** on human demonstrations
+- **Reward model** trained on human comparisons
+- **PPO** against the reward model
+
+|||
+
+<div class="fig">
+<img src="assets/instructgpt-recipe.png" alt="InstructGPT: SFT on demonstrations, then a reward model on comparisons, then PPO">
+</div>
+
+---
+
+<!-- columns: 46/54 -->
+<!-- valign: center -->
+<!-- class: fig-right -->
+
+## DeepSeek R1 (Jan. 2025) — the RL era
+
+**The recipe:**
+
+- **R1-Zero** — pure RL (GRPO) on the base, no SFT — used to **seed reasoning behaviors** for the full run
+- **R1** — reasoning SFT/mid-training → reasoning RL → rejection-sampling SFT → final RL
+
+|||
+
+<div class="fig">
+<img src="assets/deepseek-r1-recipe.png" alt="DeepSeek-R1 multi-stage pipeline: R1-Zero, then cold-start SFT, reasoning RL, rejection-sampling SFT, and final RL">
+</div>
+
+---
+
+<!-- class: fig-below -->
+
+## MOPD (2026) — specialization & on-policy distillation
+
+**Stages:** Stage 1 SFT/reasoning foundation → Stage 2 train domain-specialist teachers (with older-style post-training recipes) → Stage 3 MOPD into a single student (final model).
+
+Lineage: MiMo-V2-Flash introduced MOPD → DeepSeek V4, Nemotron 3 Ultra, and others use it as well (e.g. latest GPT models).
+
+<div class="fig">
+<img src="assets/mopd-recipe.png" alt="Specialist post-training with MOPD: a shared SFT model, N domain SFT teachers, N RL teachers, then multi-teacher on-policy distillation into the final model">
+<p class="fig-caption">Specialist post-training with MOPD (<a href="https://rlhfbook.com/c/03-training-overview#canonical-training-recipes">RLHF Book, ch. 3</a>) [@mimo2025flash]</p>
+</div>
+
+---
+
+<!-- class: project-timeline -->
+
+## Three years of my post-training projects — bridging from replicating RLHF to the foundations of reasoning
+
+<div class="htl">
+<div class="htl-year" style="left: 10.54%"><span>2024</span></div>
+<div class="htl-year" style="left: 42.18%"><span>2025</span></div>
+<div class="htl-year" style="left: 73.73%"><span>2026</span></div>
+<ul>
+<li style="--x: 4.67%; --lift: 128px"><span class="tl-date">Oct 2023</span> <strong>Zephyr β</strong> <span class="tl-cite">[@tunstall2023zephyr]</span></li>
+<li class="below" style="--x: 6.66%; --lift: 128px"><span class="tl-date">Nov 2023</span> <strong>Tülu 2</strong> <span class="tl-cite">[@ivison2023camels]</span></li>
+<li style="--x: 13.22%; --lift: 40px"><span class="tl-date">Feb 2024</span> <strong>OLMo</strong> <span class="tl-cite">[@groeneveld2024olmo]</span></li>
+<li class="below" style="--x: 17.37%; --lift: 40px"><span class="tl-date">Mar 2024</span> <strong>RewardBench</strong> <span class="tl-cite">[@lambert2024rewardbench]</span></li>
+<li style="--x: 31.81%; --lift: 128px"><span class="tl-date">Sep 2024</span> <strong>OLMoE</strong> <span class="tl-cite">[@muennighoff2024olmoe]</span></li>
+<li class="below" style="--x: 38.63%; --lift: 40px"><span class="tl-date">Nov 2024</span> <strong>Tülu 3</strong> <span class="tl-cite">[@lambert2024t]</span></li>
+<li style="--x: 39.07%; --lift: 40px"><span class="tl-date">Nov 2024</span> <strong>OLMo 2</strong> <span class="tl-cite">[@olmo20242]</span></li>
+<li style="--x: 55.32%; --lift: 40px"><span class="tl-date">Jun 2025</span> <strong>RewardBench 2</strong> <span class="tl-cite">[@malik2025rewardbench]</span></li>
+<li class="below" style="--x: 70.1%; --lift: 40px"><span class="tl-date">Nov 2025</span> <strong>Olmo 3</strong> <span class="tl-cite">[@teamolmo2025olmo3]</span></li>
+<li style="--x: 79.17%; --lift: 40px"><span class="tl-date">Mar 2026</span> <strong>Olmo Hybrid</strong> <span class="tl-cite">[@merrill2026olmohybrid]</span></li>
+<li class="below left" style="--x: 92.05%; --lift: 128px"><span class="tl-date">Jun–Sep 2026</span> <span class="htl-row"><strong>TMax</strong> <span class="tl-cite">[@ivison2026tmax]</span></span> <span class="htl-row"><strong>Never Give Up</strong> <span class="tl-cite">[@noukhovitch2026ngu]</span></span> <span class="htl-row"><strong>Context LMs</strong> <span class="tl-cite">[@shao2026clm]</span></span></li>
+</ul>
+</div>
+
 ---
 
 ## Post-training (RL) now takes most of a frontier lab's compute
@@ -87,7 +234,6 @@ Some examples we include:
 | $v \in \mathcal{V}$ | Any token in the vocabulary | $v$ |
 | $p_\theta$ | **Learner**: the training framework's (e.g., FSDP) next-token distribution | $\pi_\theta^{\text{learner}}$ |
 | $q$ | **Sampler**: the inference engine's (e.g., vLLM) next-token distribution (no gradient updates) | $\pi_\theta^{\text{sampler}}$ |
-| $f_\theta$ | Logits, so $p_\theta = \text{softmax}(f_\theta)$ | |
 | $\boldsymbol{\xi}_v = \nabla_\theta \log p_v$ | Gradient "**score**" of token $v$ | $\boldsymbol{\xi}_v$ |
 | $A$ | Advantage for the whole completion, e.g., $r - b(x)$ | $A$ |
 
@@ -262,7 +408,9 @@ The default implementation for policy-gradient algorithms is **on-policy** execu
 
 <!-- cite-right: noukhovitch2024asynchronous -->
 
-Moving generation to an inference engine on its own GPUs makes it fast. To stay on-policy, each side waits for the other.
+The problem with this is that it's slow to switch your GPUs between training and inference mode -- meaningful fixed costs in time.
+As an intermediate, what if we have some GPUs specializing in each task?
+**Clearly this is *not* and optimal end state.**
 
 <!-- img-align: center -->
 
@@ -274,13 +422,13 @@ Moving generation to an inference engine on its own GPUs makes it fast. To stay 
 
 <!-- cite-right: noukhovitch2024asynchronous -->
 
-The common solution is to constantly run inference and training on separate GPU nodes. The model used for generation may be 1–N steps behind the training model.
+The common solution is to constantly run inference and training on separate GPU nodes. **The model used for generation may be 1–N steps behind the training model.**
 
 <!-- img-align: center -->
 
 ![](assets/async_v_synch_rl_3.png)
 
-This turns out to be mostly "fine" -- but it can be taken too far.
+This turns out to be mostly "fine!" -- but it can be taken too far.
 
 ---
 
@@ -307,7 +455,7 @@ Each batch of completions is scored and used for a short update window (one or a
 
 ---
 
-## Asynchronous RL training
+## Asynchronous RL systems
 
 <!-- columns: 50/50 -->
 
@@ -321,28 +469,6 @@ A process management library (e.g., Ray) coordinates data flow between them. Mod
 |||
 
 ![Distributed RL system with prompt and result queues between learner and actor GPUs.](assets/distributed-rl.png)
-
----
-
-## How the system maps onto Ray
-
-Several open-source trainers (Open Instruct, verl, OpenRLHF, SkyRL, slime, ROLL) share a common layout on [Ray](https://docs.ray.io). The details vary:
-
-<div class="mdp-table">
-
-| Piece | How it is built |
-|---|---|
-| **Learner** | One Ray actor (a long-lived remote process) per training GPU. FSDP, DeepSpeed, or Megatron runs inside. |
-| **Sampler** | One Ray actor per inference engine (vLLM or SGLang). |
-| **Placement** | Placement groups pin each actor to its GPUs. |
-| **Controller** | One Python loop drives training. In async mode, generation runs in its own loop. |
-| **Data** | Varies: Ray queues, the object store, a key-value store, or HTTP to the engine. |
-| **Weights** | Usually not through Ray: broadcast from learner to engine over NCCL. |
-| **Staleness** | Varies: queue size, dropping rollouts more than $N$ steps old, or no hard bound. |
-
-</div>
-
-Ray is not required: PipelineRL and prime-rl use plain processes that talk over HTTP, files, or ZMQ.
 
 ---
 
@@ -396,7 +522,7 @@ With **static batching**, each actor generates a whole batch and returns it only
 
 <!-- columns: 62/38 -->
 <!-- valign: center -->
-## Inflight updates: PipelineRL
+## Inflight updates canonical reference: PipelineRL
 
 The canonical reference for inflight weight updates is **PipelineRL** [@piche2025pipelinerl].
 
@@ -408,7 +534,7 @@ The canonical reference for inflight weight updates is **PipelineRL** [@piche202
 
 ---
 
-## One training step, end to end
+## One training step in code
 
 ```python
 # 1. Sample completions on the inference engine (pseudocode)
@@ -433,28 +559,70 @@ sampler.load_weights(model)
 
 ---
 
-## Defining the mismatch
+## The inference → training handoff
+
+<div class="handoff-grid">
+<div class="handoff-box">
+<h3>Inference GPUs</h3>
+<p class="handoff-sub">vLLM / SGLang &middot; sampler <span class="math inline">q</span></p>
+<ul>
+<li>Decodes completions under <code>no_grad</code> with a paged KV cache</li>
+<li>Discards activations — cannot run backprop</li>
+<li>Optionally records scalar <span class="math inline">\log q(a_t)</span> (or top-<span class="math inline">k</span>) alongside tokens</li>
+</ul>
+</div>
+
+<div class="handoff-arrows">
+<div class="handoff-arrow">
+<span class="arrow-glyph">⟶</span>
+<strong>tokens + rewards</strong><br>
++ optional <span class="math inline">\log q</span><br>
+<small>(never activations)</small>
+</div>
+<div class="handoff-arrow handoff-arrow--back">
+<span class="arrow-glyph">⟵</span>
+<strong>updated weights <span class="math inline">\theta</span></strong><br>
+<small>(periodic / inflight NCCL)</small>
+</div>
+</div>
+
+<div class="handoff-box handoff-box--train">
+<h3>Training GPUs</h3>
+<p class="handoff-sub">FSDP / Megatron &middot; learner <span class="math inline">p_\theta</span></p>
+<ul>
+<li>Runs a full <strong>forward pass</strong> over each completion to <strong>recompute <span class="math inline">\log p_\theta(a_t)</span></strong> with autograd</li>
+<li>Rebuilds activations needed for backprop</li>
+<li>Compares <span class="math inline">\log p_\theta</span> vs. handed-off <span class="math inline">\log q</span> for off-policy corrections</li>
+</ul>
+</div>
+</div>
+
+<div class="handoff-takeaway">
+<strong>Two choices in async RL:</strong> (1) <em>Recompute only</em> — simplest, ships only token IDs + rewards, but leaves the trainer blind to staleness and engine drift. (2) <em>Handoff <span class="math inline">\log q</span> + recompute <span class="math inline">\log p_\theta</span></em> — small extra payload per token, but gives the exact sampling probabilities needed for TIS/MIS and score centering.
+</div>
+
+---
+
+## Defining the training-inference mismatch
 
 At one position, with prompt $x$ and prefix $a_{<t}$, each system defines a next-token distribution:
 
 $$
 \begin{aligned}
-p_v &= \text{softmax}\big( f_\theta(x, a_{<t}) \big)_v && \text{learner: current weights, training numerics} \\
-q_v &= \text{softmax}\big( \tilde{f}_{\tilde{\theta}}(x, a_{<t}) \big)_v && \text{sampler: synced weights, inference numerics}
+p_v &= \pi_{\theta}^{\text{train}}(v \mid x, a_{<t}) && \text{learner: current weights, training engine} \\
+q_v &= \pi_{\tilde{\theta}}^{\text{infer}}(v \mid x, a_{<t}) && \text{sampler: synced weights, inference engine}
 \end{aligned}
 $$
 
-<!-- step -->
-
 **Training-inference mismatch** (TIM) is when $q \neq p$. There are two independent sources:
 
-- **Staleness:** $\tilde{\theta} \neq \theta$, because the weights have moved since the last syn (on the trainer side).
-- **Numerics:** $\tilde{f} \neq f$, because of different kernels, precision, parallelism, or a quantized KV cache (the cached attention keys and values for the prefix, stored in fewer bits). See [Yao et al.](https://fengyao.notion.site/off-policy-rl) and [@marek2026score].
+- **Staleness:** $\tilde{\theta} \neq \theta$, because the weights have moved since the last sync (on the trainer side).
+- **Numerics:** $\pi^{\text{infer}} \neq \pi^{\text{train}}$, because of different kernels, precision, parallelism, or a quantized KV cache (the cached attention keys and values for the prefix, stored in fewer bits) — even when $\tilde{\theta} = \theta$. See [Yao et al.](https://fengyao.notion.site/off-policy-rl) and [@marek2026score].
 
 
 ---
 
-## Same tokens, different probabilities
+## Visualizing the mismatch
 
 <!-- cite-right: minimax2025minimax_m1 -->
 
@@ -464,7 +632,7 @@ $$
 
 ---
 
-## What training actually estimates
+## What async training actually estimates
 
 The gradient we want samples from the learner:
 
@@ -779,19 +947,9 @@ $$\ell_t = -A \Big( \log p_{a_t} - \sum_{v \in \mathcal{V}} q_v \log p_v \Big)$$
 
 ---
 
-## StableReinforce and GRPO
+## StableReinforce and score-centering in industry
 
-(Supposedly) Many labs are supposedly using [**StableReinforce**](https://tinker-docs.thinkingmachines.ai/tinker/losses/stable-reinforce/), the loss Tinker added, rather than GRPO. This is unconfirmed, but the two are related.
-
-The group advantages are nearly the same. GRPO normalizes each reward by the group mean and standard deviation:
-
-$$A_i^{\text{GRPO}} = \frac{r_i - \text{mean}(r_1, \dots, r_G)}{\text{std}(r_1, \dots, r_G)}$$
-
-REINFORCE with a group baseline is usually RLOO, which leaves each sample out of its own baseline:
-
-$$A_i^{\text{RLOO}} = r_i - \frac{1}{G-1} \sum_{j \neq i} r_j = \frac{G}{G-1} \big( r_i - \text{mean}(r_1, \dots, r_G) \big)$$
-
-Without the std, the two differ only by a constant scale. The bigger difference is the loss: GRPO usually wraps the advantage in PPO's clipped ratio, while REINFORCE uses the plain log-prob loss.
+Many labs are supposedly using [**StableReinforce**](https://tinker-docs.thinkingmachines.ai/tinker/losses/stable-reinforce/) (or something like it), the loss Tinker added, rather than GRPO.
 
 ---
 
@@ -812,26 +970,6 @@ $$\Delta w \approx -\frac{\text{lr} \cdot g}{\epsilon}$$
 |||
 
 ![A rank-1 LoRA adapter added to the unembedding matrix, so the gradient on B is proportional to the logit gradient. From Marek's thread.](assets/marek-thread-lora.png)
-
----
-
-## Why the rank-1 LoRA trick reads out the logit gradient
-
-<!-- footnote-right: [Marek's thread](https://x.com/mrtnm/status/2114145574987702525) -->
-
-With hidden state $h \in \mathbb{R}^d$ and unembedding $W \in \mathbb{R}^{|\mathcal{V}| \times d}$, the logits are $z = W h$. A rank-1 LoRA adds $B A$, with $A \in \mathbb{R}^{1 \times d}$ and $B \in \mathbb{R}^{|\mathcal{V}| \times 1}$:
-
-$$z = (W + B A) \, h = W h + B \, (A h)$$
-
-$A h$ is a single number, so write $c = A h$. The adapter adds $c$ times the vector $B$ to the logits:
-
-$$z = W h + c \, B$$
-
-By the chain rule, with $g = \partial L / \partial z$ the gradient on the logits:
-
-$$\frac{\partial L}{\partial B} = \frac{\partial L}{\partial z} \, \frac{\partial z}{\partial B} = c \, g$$
-
-So the gradient on $B$ is the logit gradient, scaled by $c$. LoRA starts at $B = 0$, so the forward pass is unchanged. With Adam's $\epsilon = 10{,}000$, $\Delta B \approx -\text{lr} \cdot c \, g / \epsilon$, so the change in $B$ after one step shows $g$.
 
 ---
 
@@ -860,19 +998,17 @@ The bars come in multiples of $1/8$, and the third row, Reinforce with score cen
 
 <!-- footnote-right: [Marek's thread](https://x.com/mrtnm/status/2114145574987702525) -->
 
-The plot shows gradients with respect to the logits $z$. For a softmax, the gradient of $\log p_v$ is the one-hot vector $e_v$ minus the probabilities:
+In logit space, the score of token $v$ is $\boldsymbol{\xi}_v = \nabla_z \log p_v = e_v - p$.
 
-$$\boldsymbol{\xi}_v = \nabla_z \log p_v = e_v - p$$
-
-Estimate $\bar{\boldsymbol{\xi}}$ by drawing 8 tokens from the sampler, $v_1, \dots, v_8 \sim q$:
+Estimate $\bar{\boldsymbol{\xi}}$ from 8 draws $v_1, \dots, v_8 \sim q$:
 
 $$\bar{\boldsymbol{\xi}} \approx \frac{1}{8} \sum_{i=1}^{8} \boldsymbol{\xi}_{v_i} = \frac{1}{8} \sum_{i=1}^{8} (e_{v_i} - p) = \frac{1}{8} \sum_{i=1}^{8} e_{v_i} - p$$
 
-Subtract it from the score of the sampled token. The dense $-p$ cancels exactly:
+Subtracting from $\boldsymbol{\xi}_{a_t}$, the dense $-p$ cancels:
 
 $$\boldsymbol{\xi}_{a_t} - \bar{\boldsymbol{\xi}} \approx (e_{a_t} - p) - \left( \frac{1}{8} \sum_{i=1}^{8} e_{v_i} - p \right) = e_{a_t} - \frac{1}{8} \sum_{i=1}^{8} e_{v_i}$$
 
-Flip the signs for a loss and this is the figure: $-1$ on the sampled token, $+1/8$ per draw.
+Negated as a loss: $-1$ on $a_t$ and $+1/8$ on each draw — matching the figure.
 
 ---
 
@@ -880,9 +1016,7 @@ Flip the signs for a loss and this is the figure: $-1$ on the sampled token, $+1
 
 <!-- footnote-right: [Marek's thread](https://x.com/mrtnm/status/2114145574987702525) -->
 
-**Hypothesis:** StableReinforce is REINFORCE plus score centering, with the expected score computed over 8 randomly sampled tokens.
-
-**Test:** Implement that as a custom Tinker loss, take an optimizer step, and compare. The gradients are within numeric precision across all layers.
+Implementing REINFORCE + 8-sample score centering as a custom Tinker loss matches StableReinforce across every layer to numeric precision.
 
 <!-- img-align: center -->
 
@@ -918,6 +1052,23 @@ RL in industry is often more brute force than clever/insightful.
 
 ---
 
+<!-- columns: 46/54 -->
+<!-- class: fig-right -->
+
+## Two thoughts I spend a lot of time with
+
+1. **Scale: Frontier, complete post-training is rapidly becoming less accessible due to resource requirements**, similar to how pretraining looked at the beginning of 2023. This is solvable, but takes a lot of funding and commitment.
+2. **Lack of coverage: The (open) post-training literature has a lot of empty space** in key ideas which will be relevant in 5+ years. It has been like this for years. It gives an exciting opportunity.
+
+|||
+
+<div class="fig">
+<img src="assets/o1-compute-scaling.png" alt="OpenAI o1 AIME accuracy rising with train-time compute (left) and with test-time compute (right)">
+<p class="fig-caption">o1 AIME accuracy vs. train-time and test-time compute (<a href="https://openai.com/index/learning-to-reason-with-llms/">OpenAI, Sep. 2024</a>)</p>
+</div>
+
+---
+
 ## Major open problems in post-training
 
 - **Harness specialization and design** -- How do we design environments for context management that enable new paradigms of using LLMs?
@@ -945,6 +1096,7 @@ The goals we have in building new research infrastructure & recipes:
 
 I have a lot of content expanding on this stuff!
 
+- **Slides:** [rlhfbook.com/mit-2026](https://rlhfbook.com/mit-2026)
 - **Course:** 14 lectures, Q&As, and guest episodes at [rlhfbook.com/course](https://rlhfbook.com/course)
 - **Book:** [rlhfbook.com](https://rlhfbook.com), also in print from [Manning](https://www.manning.com/books/reinforcement-learning-from-human-feedback)
 - **Newsletter:** [interconnects.ai](https://www.interconnects.ai/)
@@ -1015,6 +1167,46 @@ Everything in log-space to avoid numerical underflow from multiplying many small
 
 
 <!-- after: references -->
+## How the system maps onto Ray
+
+Several open-source trainers (Open Instruct, verl, OpenRLHF, SkyRL, slime, ROLL) share a common layout on [Ray](https://docs.ray.io). The details vary:
+
+<div class="mdp-table">
+
+| Piece | How it is built |
+|---|---|
+| **Learner** | One Ray actor (a long-lived remote process) per training GPU. FSDP, DeepSpeed, or Megatron runs inside. |
+| **Sampler** | One Ray actor per inference engine (vLLM or SGLang). |
+| **Placement** | Placement groups pin each actor to its GPUs. |
+| **Controller** | One Python loop drives training. In async mode, generation runs in its own loop. |
+| **Data** | Varies: Ray queues, the object store, a key-value store, or HTTP to the engine. |
+| **Weights** | Usually not through Ray: broadcast from learner to engine over NCCL. |
+| **Staleness** | Varies: queue size, dropping rollouts more than $N$ steps old, or no hard bound. |
+
+</div>
+
+Ray is not required: PipelineRL and prime-rl use plain processes that talk over HTTP, files, or ZMQ.
+
+---
+
+
+<!-- after: references -->
+## GRPO vs. RLOO
+
+The group advantages are nearly the same. GRPO normalizes each reward by the group mean and standard deviation:
+
+$$A_i^{\text{GRPO}} = \frac{r_i - \text{mean}(r_1, \dots, r_G)}{\text{std}(r_1, \dots, r_G)}$$
+
+REINFORCE with a group baseline is usually RLOO, which leaves each sample out of its own baseline:
+
+$$A_i^{\text{RLOO}} = r_i - \frac{1}{G-1} \sum_{j \neq i} r_j = \frac{G}{G-1} \big( r_i - \text{mean}(r_1, \dots, r_G) \big)$$
+
+Without the std, the two differ only by a constant scale. The bigger difference is the loss: GRPO usually wraps the advantage in PPO's clipped ratio, while REINFORCE uses the plain log-prob loss.
+
+---
+
+
+<!-- after: references -->
 ## More clues in Stable Reinforce
 
 <!-- footnote-right: [Tinker docs](https://tinker-docs.thinkingmachines.ai/tinker/losses/stable-reinforce/) -->
@@ -1026,6 +1218,27 @@ Tinker's docs describe the behavior, but not the main loss:
 They do reveal a clue: sampling must record extra information, through `record_stability_info=True`.
 
 Frontier losses are rarely published, so public ideas are rarely confirmed. Here, Martin Marek, the score centering paper's first author, tried to recover the loss from its gradients alone.
+
+---
+
+<!-- after: references -->
+## Why the rank-1 LoRA trick reads out the logit gradient
+
+<!-- footnote-right: [Marek's thread](https://x.com/mrtnm/status/2114145574987702525) -->
+
+With hidden state $h \in \mathbb{R}^d$ and unembedding $W \in \mathbb{R}^{|\mathcal{V}| \times d}$, the logits are $z = W h$. A rank-1 LoRA adds $B A$, with $A \in \mathbb{R}^{1 \times d}$ and $B \in \mathbb{R}^{|\mathcal{V}| \times 1}$:
+
+$$z = (W + B A) \, h = W h + B \, (A h)$$
+
+$A h$ is a single number, so write $c = A h$. The adapter adds $c$ times the vector $B$ to the logits:
+
+$$z = W h + c \, B$$
+
+By the chain rule, with $g = \partial L / \partial z$ the gradient on the logits:
+
+$$\frac{\partial L}{\partial B} = \frac{\partial L}{\partial z} \, \frac{\partial z}{\partial B} = c \, g$$
+
+So the gradient on $B$ is the logit gradient, scaled by $c$. LoRA starts at $B = 0$, so the forward pass is unchanged. With Adam's $\epsilon = 10{,}000$, $\Delta B \approx -\text{lr} \cdot c \, g / \epsilon$, so the change in $B$ after one step shows $g$.
 
 ---
 

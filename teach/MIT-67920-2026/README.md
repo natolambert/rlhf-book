@@ -2,7 +2,7 @@
 
 **Course:** [6.7920: Reinforcement Learning: Foundations and Methods](https://web.mit.edu/6.7920/www/schedule.html), MIT
 **Slot:** Lecture 22, Tuesday 1 December 2026
-**Status:** Draft adapted from `teach/Cornell-CS4789-2026/`
+**Status:** Adapted from `teach/Cornell-CS4789-2026/`
 
 ## Slides (colloquium)
 

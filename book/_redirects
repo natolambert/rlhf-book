@@ -98,3 +98,7 @@
 
 # Slides page renamed to Course (March 2026)
 /slides /course 301
+
+# Talk shortlinks
+/mit-2026 /teach/MIT-67920-2026/ 301
+/mit-2026/ /teach/MIT-67920-2026/ 301
