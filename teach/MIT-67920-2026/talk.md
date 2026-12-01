@@ -392,6 +392,23 @@ Positive advantage → increase probability. Negative → decrease.
 
 ---
 
+## Anatomy of a distributed RL system
+
+<!-- columns: 50/50 -->
+
+RL training has two jobs, generating and learning, split across two groups of GPUs:
+
+- **Actors** (inference GPUs): generate completions using vLLM or similar
+- **Learners** (training GPUs): compute policy gradient updates
+
+A process management library (e.g., Ray) coordinates data flow between them. Model weights are synced periodically from learner → actor.
+
+|||
+
+![Distributed RL system with prompt and result queues between learner and actor GPUs.](assets/distributed-rl.png)
+
+---
+
 ## Synchronous: Share generation and training
 
 <!-- cite-right: noukhovitch2024asynchronous -->
@@ -452,23 +469,6 @@ Each batch of completions is scored and used for a short update window (one or a
 |||
 
 ![Synchronous training idles GPUs; separating generation and training helps, but on-policy requires waiting. Async (off-policy) overlaps both for full utilization.](assets/async_v_synch_rl.png)
-
----
-
-## Asynchronous RL systems
-
-<!-- columns: 50/50 -->
-
-Modern RL for LLMs splits compute into two groups:
-
-- **Actors** (inference GPUs): generate completions using vLLM or similar
-- **Learners** (training GPUs): compute policy gradient updates
-
-A process management library (e.g., Ray) coordinates data flow between them. Model weights are synced periodically from learner → actor.
-
-|||
-
-![Distributed RL system with prompt and result queues between learner and actor GPUs.](assets/distributed-rl.png)
 
 ---
 
