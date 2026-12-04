@@ -10,7 +10,6 @@ figure_captions: true
 show_animations: true
 footer:
   left: "rlhfbook.com"
-  center: "MIT 6.7920"
   right: "Lambert {n}/{N}"
 custom_css: talk.css
 ---
@@ -20,12 +19,12 @@ custom_css: talk.css
 
 # From Classical RL to Frontier LLMs
 
-<div class="colloquium-title-eyebrow">1 December 2026</div>
+<div class="colloquium-title-eyebrow">December 2026</div>
 
 <div class="colloquium-title-meta">
 <p class="colloquium-title-name">Nathan Lambert</p>
 <p>Executive Director, Trillium Labs</p>
-<p><a href="https://rlhfbook.com/mit-2026">rlhfbook.com/mit-2026</a></p>
+<p>Online Lecture</a></p>
 </div>
 ---
 
@@ -85,17 +84,6 @@ The term originated at OpenAI and was first used publicly in a prominent fashion
 </ul>
 </div>
 </div>
-
----
-
-## Canonical recipes over time in post-training
-
-The shape of a post-training recipe has changed more in the last year than in the prior three.
-
-- **2022–2023 (InstructGPT):** 3 stages — SFT → reward model → RL.
-- **2024 (Llama 3, Tülu 3, etc.):** maturing of InstructGPT, added more stages, added RLVR.
-- **2025 (DeepSeek R1):** reasoning makes large-scale RL the centerpiece.
-- **2026 (MiMo-V2-Flash):** recipes fragment into *many specialist models* that are merged back into one.
 
 ---
 
@@ -209,15 +197,14 @@ RL compute relative to pretraining compute for the same model, in GPU-hours:
 How RL is approached with LLMs and what the challenges of RL are for frontier models.
 
 RL is mostly an engineering, stability, and throughput problem at the frontier. The learning signal is important, and mostly comes through data engineering (not the focus of this lecture).
----
 
-## What this lecture covers
+<!-- step -->
 
-How RL is approached with LLMs and what the challenges of RL are for frontier models.
+[TODO: Gemini update this slide at the end to make sure we match reality]
 
 Some examples we include: 
 
-1. **Policy gradients in LLM code.** How LLM log-probs, logits, and a surrogate loss turn REINFORCE into a few lines of PyTorch.
+1. **Policy gradients implementation basics (recap, Lecture 4 of my course).** How LLM log-probs, logits, and a surrogate loss turn REINFORCE into a few lines of PyTorch.
 2. **Asynchronous RL systems.** How RL training is usually done for large LLMs.
 3. **Training-inference mismatch.** A common challenge that many of the latest RL algorithms address.
 
@@ -246,6 +233,7 @@ $p_v$ and $q_v$ are shorthand for the probability of token $v$ at one position, 
 <!-- layout: section-break -->
 
 ## Implementing RL basics with an LLM
+## (See [Lecture 4](https://www.youtube.com/watch?v=i-AIMpZHgeg&list=PLL1tdVxB1CpVpEtMHxwuR4uI4Lxjw00_y&index=5) for more)
 
 ---
 
@@ -265,7 +253,7 @@ $p_v$ and $q_v$ are shorthand for the probability of token $v$ at one position, 
 
 ---
 
-## Language models as episodic MDPs
+## Language models as an RL environment
 
 | MDP concept | Language model |
 |-------------|---------------|
@@ -282,7 +270,7 @@ Two implementation-level views of this MDP: **token-level** (each token is a sep
 ---
 
 <!-- class: diagram-md -->
-## RL for LLMs: RLVR
+## RL for LLMs formulation: RLVR
 
 <!-- img-align: center -->
 
@@ -291,7 +279,7 @@ Two implementation-level views of this MDP: **token-level** (each token is a sep
 ---
 
 <!-- class: diagram-md -->
-## RL for LLMs: Agentic RL
+## RL for LLMs formulation: Agentic RL
 
 <!-- img-align: center -->
 
@@ -301,9 +289,11 @@ Two implementation-level views of this MDP: **token-level** (each token is a sep
 
 ## Recall: The policy gradient
 
-The objective and its gradient:
+The objective...
 
 $$J(\theta) = \mathbb{E}_{\tau \sim p_\theta}[R(\tau)]$$
+
+and its gradient:
 
 $$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim p_\theta}\!\left[\sum_{t=0}^{T} \Psi_t \nabla_\theta \log \pi_\theta(a_t \mid s_t)\right]$$
 
@@ -364,28 +354,6 @@ Most RL algorithms used today are variations on this computation.
 
 ---
 
-## The REINFORCE loss in code
-
-The simplest policy gradient loss:
-
-```python
-# rewards: (B,) — one reward per sequence
-# seq_log_probs: (B,) — sum of log-probs over completion tokens
-
-# Baseline: average reward in the batch
-baseline = rewards.mean()
-advantages = rewards - baseline
-
-# REINFORCE loss (negative because we minimize)
-loss = -(advantages * seq_log_probs).mean()
-```
-
-Positive advantage → increase probability. Negative → decrease. 
-
-(Aside: How we reduce per-token losses to a scalar — `.mean()` here — turns out to matter more than you'd expect. More in the [book](https://rlhfbook.com/c/06-policy-gradients#loss-aggregation-tradeoffs) and [another lecture](https://www.youtube.com/watch?v=i-AIMpZHgeg&t=2704s).)
-
----
-
 <!-- layout: section-break -->
 
 ## Challenges of distributed RL training
@@ -413,11 +381,97 @@ A process management library (e.g., Ray) coordinates data flow between them. Mod
 
 <!-- cite-right: noukhovitch2024asynchronous -->
 
-The default implementation for policy-gradient algorithms is **on-policy** execution: the generations from the language model are scored before updating the model.
+The default implementation for policy-gradient algorithms is **on-policy** execution: every GPU generates completions, then switches to training on them before generating again.
 
-<!-- img-align: center -->
-
-![](assets/async_v_synch_rl_1.png)
+<div class="rl-svg-wrap">
+<svg viewBox="0 0 1120 330" width="100%" class="rl-svg" role="img" aria-label="Colocated synchronous RL timeline: GPU 1 and GPU 2 alternate Generate, Switch, and Train">
+<defs>
+<pattern id="s24-sw" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#fef3c7"/>
+<rect width="5" height="10" fill="#fde68a"/>
+</pattern>
+<pattern id="s24-idle" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#f8fafc"/>
+<rect width="5" height="10" fill="#e5e7eb"/>
+</pattern>
+<marker id="s24-arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+</marker>
+<marker id="s24-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#3b73b9"/>
+</marker>
+<marker id="s24-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+</marker>
+<marker id="s24-arr-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#e8676a"/>
+</marker>
+</defs>
+<!-- Legend -->
+<g font-size="14" fill="#6b7280">
+<rect x="780" y="7" width="15" height="15" rx="4" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.8"/>
+<text x="802" y="19">Generate</text>
+<rect x="892" y="7" width="15" height="15" rx="4" fill="#fde8e8" stroke="#e8676a" stroke-width="1.8"/>
+<text x="914" y="19">Train</text>
+<rect x="974" y="7" width="15" height="15" rx="4" fill="url(#s24-sw)" stroke="#d97706" stroke-width="1.6"/>
+<text x="996" y="19">Switch</text>
+</g>
+<!-- Outer board -->
+<rect x="10" y="34" width="1100" height="252" rx="16" fill="#f8fafc" stroke="#e5e7eb" stroke-width="1.6"/>
+<line x1="126" y1="54" x2="126" y2="266" stroke="#e5e7eb" stroke-width="1.6"/>
+<!-- Lane labels -->
+<g text-anchor="end">
+<text x="112" y="114" font-family="Rubik,sans-serif" font-size="17" font-weight="700" fill="#16213e">GPU 1</text>
+<text x="112" y="131" font-size="12.5" fill="#6b7280">shared</text>
+<text x="112" y="196" font-family="Rubik,sans-serif" font-size="17" font-weight="700" fill="#16213e">GPU 2</text>
+<text x="112" y="213" font-size="12.5" fill="#6b7280">shared</text>
+</g>
+<!-- Step 0: Gen 0 + Switch -->
+<g>
+<text x="264" y="68" text-anchor="middle" font-size="15.5" font-weight="600" fill="#1e4b85">θ<tspan dy="3.5" font-size="72%">0</tspan><tspan dy="-3.5">(x) → </tspan>y<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="144" y="82" width="240" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="264" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="144" y="164" width="240" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="264" y="204" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="392" y="82" width="54" height="68" rx="9" fill="url(#s24-sw)" stroke="#d97706" stroke-width="1.6"/>
+<text x="419" y="121" text-anchor="middle" font-size="12.5" font-weight="600" fill="#92400e">Switch</text>
+<rect x="392" y="164" width="54" height="68" rx="9" fill="url(#s24-sw)" stroke="#d97706" stroke-width="1.6"/>
+<text x="419" y="203" text-anchor="middle" font-size="12.5" font-weight="600" fill="#92400e">Switch</text>
+</g>
+<!-- Step 1: Train 0 + Switch -->
+<g class="fragment rl-svg-frag" data-colloquium-fragment="1">
+<rect x="454" y="82" width="130" height="68" rx="10" fill="#fde8e8" stroke="#e8676a" stroke-width="2"/>
+<text x="519" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#8f1d2c">Train</text>
+<rect x="454" y="164" width="130" height="68" rx="10" fill="#fde8e8" stroke="#e8676a" stroke-width="2"/>
+<text x="519" y="204" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#8f1d2c">Train</text>
+<text x="519" y="261" text-anchor="middle" font-size="15.5" font-weight="600" fill="#b42336">∇<tspan dy="3.5" font-size="72%">θ<tspan dy="2" font-size="80%">0</tspan></tspan><tspan dy="-5.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="592" y="82" width="54" height="68" rx="9" fill="url(#s24-sw)" stroke="#d97706" stroke-width="1.6"/>
+<text x="619" y="121" text-anchor="middle" font-size="12.5" font-weight="600" fill="#92400e">Switch</text>
+<rect x="592" y="164" width="54" height="68" rx="9" fill="url(#s24-sw)" stroke="#d97706" stroke-width="1.6"/>
+<text x="619" y="203" text-anchor="middle" font-size="12.5" font-weight="600" fill="#92400e">Switch</text>
+</g>
+<!-- Step 2: Gen 1 + Switch + Train 1 -->
+<g class="fragment rl-svg-frag" data-colloquium-fragment="1">
+<text x="774" y="68" text-anchor="middle" font-size="15.5" font-weight="600" fill="#1e4b85">θ<tspan dy="3.5" font-size="72%">1</tspan><tspan dy="-3.5">(x) → </tspan>y<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="654" y="82" width="240" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="774" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="654" y="164" width="240" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="774" y="204" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="902" y="82" width="54" height="68" rx="9" fill="url(#s24-sw)" stroke="#d97706" stroke-width="1.6"/>
+<text x="929" y="121" text-anchor="middle" font-size="12.5" font-weight="600" fill="#92400e">Switch</text>
+<rect x="902" y="164" width="54" height="68" rx="9" fill="url(#s24-sw)" stroke="#d97706" stroke-width="1.6"/>
+<text x="929" y="203" text-anchor="middle" font-size="12.5" font-weight="600" fill="#92400e">Switch</text>
+<rect x="964" y="82" width="126" height="68" rx="10" fill="#fde8e8" stroke="#e8676a" stroke-width="2"/>
+<text x="1027" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#8f1d2c">Train</text>
+<rect x="964" y="164" width="126" height="68" rx="10" fill="#fde8e8" stroke="#e8676a" stroke-width="2"/>
+<text x="1027" y="204" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#8f1d2c">Train</text>
+<text x="1027" y="261" text-anchor="middle" font-size="15.5" font-weight="600" fill="#b42336">∇<tspan dy="3.5" font-size="72%">θ<tspan dy="2" font-size="80%">1</tspan></tspan><tspan dy="-5.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+</g>
+<!-- Time axis -->
+<line x1="144" y1="308" x2="1052" y2="308" stroke="#94a3b8" stroke-width="2" marker-end="url(#s24-arr-gray)"/>
+<text x="1064" y="313" font-size="13.5" fill="#6b7280">time</text>
+</svg>
+</div>
 
 ---
 
@@ -425,13 +479,96 @@ The default implementation for policy-gradient algorithms is **on-policy** execu
 
 <!-- cite-right: noukhovitch2024asynchronous -->
 
-The problem with this is that it's slow to switch your GPUs between training and inference mode -- meaningful fixed costs in time.
-As an intermediate, what if we have some GPUs specializing in each task?
-**Clearly this is *not* and optimal end state.**
+Switching GPUs between training and inference carries meaningful fixed costs. What if we dedicate GPUs to each job while staying on-policy? **Clearly this is *not* an optimal end state.**
 
-<!-- img-align: center -->
-
-![](assets/async_v_synch_rl_2.png)
+<div class="rl-svg-wrap">
+<svg viewBox="0 0 1120 330" width="100%" class="rl-svg" role="img" aria-label="Split synchronous RL timeline: dedicated inference and training GPUs alternate active and idle">
+<defs>
+<pattern id="s25-sw" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#fef3c7"/>
+<rect width="5" height="10" fill="#fde68a"/>
+</pattern>
+<pattern id="s25-idle" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#f8fafc"/>
+<rect width="5" height="10" fill="#e5e7eb"/>
+</pattern>
+<marker id="s25-arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+</marker>
+<marker id="s25-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#3b73b9"/>
+</marker>
+<marker id="s25-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+</marker>
+<marker id="s25-arr-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#e8676a"/>
+</marker>
+</defs>
+<!-- Legend -->
+<g font-size="14" fill="#6b7280">
+<rect x="798" y="7" width="15" height="15" rx="4" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.8"/>
+<text x="820" y="19">Generate</text>
+<rect x="910" y="7" width="15" height="15" rx="4" fill="#fde8e8" stroke="#e8676a" stroke-width="1.8"/>
+<text x="932" y="19">Train</text>
+<rect x="992" y="7" width="15" height="15" rx="4" fill="url(#s25-idle)" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="3,2"/>
+<text x="1014" y="19">Idle</text>
+</g>
+<!-- Outer board -->
+<rect x="10" y="34" width="1100" height="252" rx="16" fill="#f8fafc" stroke="#e5e7eb" stroke-width="1.6"/>
+<line x1="126" y1="54" x2="126" y2="266" stroke="#e5e7eb" stroke-width="1.6"/>
+<!-- Lane labels -->
+<g text-anchor="end">
+<text x="112" y="114" font-family="Rubik,sans-serif" font-size="17" font-weight="700" fill="#16213e">GPU 1</text>
+<text x="112" y="131" font-size="12.5" fill="#6b7280">inference</text>
+<text x="112" y="196" font-family="Rubik,sans-serif" font-size="17" font-weight="700" fill="#16213e">GPU 2</text>
+<text x="112" y="213" font-size="12.5" fill="#6b7280">training</text>
+</g>
+<!-- Step 0: Slot 1 (Gen 0 / Idle) -->
+<g>
+<text x="244" y="68" text-anchor="middle" font-size="15.5" font-weight="600" fill="#1e4b85">θ<tspan dy="3.5" font-size="72%">0</tspan><tspan dy="-3.5">(x) → </tspan>y<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="144" y="82" width="200" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="244" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="144" y="164" width="200" height="68" rx="10" fill="url(#s25-idle)" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,4"/>
+<text x="244" y="203" text-anchor="middle" font-size="14.5" font-style="italic" fill="#64748b">Idle</text>
+</g>
+<!-- Step 1: y0 handoff + Slot 2 (Idle / Train on y0) -->
+<g class="fragment rl-svg-frag" data-colloquium-fragment="1">
+<line x1="367" y1="86" x2="367" y2="226" stroke="#3b73b9" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#s25-arr-blue)"/>
+<rect x="347" y="143" width="40" height="24" rx="12" fill="#eff6ff" stroke="#3b73b9" stroke-width="1.5"/>
+<text x="367" y="159" text-anchor="middle" font-size="12" font-weight="700" fill="#1e4b85">y<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="390" y="82" width="200" height="68" rx="10" fill="url(#s25-idle)" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,4"/>
+<text x="490" y="121" text-anchor="middle" font-size="14.5" font-style="italic" fill="#64748b">Idle</text>
+<rect x="390" y="164" width="200" height="68" rx="10" fill="#fde8e8" stroke="#e8676a" stroke-width="2"/>
+<text x="490" y="195" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#8f1d2c">Train</text>
+<text x="490" y="215" text-anchor="middle" font-size="13" fill="#8f1d2c">on y<tspan dy="3.5" font-size="72%">0</tspan></text>
+<text x="490" y="261" text-anchor="middle" font-size="15.5" font-weight="600" fill="#b42336">∇<tspan dy="3.5" font-size="72%">θ<tspan dy="2" font-size="80%">0</tspan></tspan><tspan dy="-5.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+</g>
+<!-- Step 2: θ1 sync + Slot 3 + y1 handoff + Slot 4 -->
+<g class="fragment rl-svg-frag" data-colloquium-fragment="1">
+<line x1="613" y1="228" x2="613" y2="88" stroke="#d97706" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#s25-arr-amber)"/>
+<rect x="593" y="143" width="40" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+<text x="613" y="159" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<text x="736" y="68" text-anchor="middle" font-size="15.5" font-weight="600" fill="#1e4b85">θ<tspan dy="3.5" font-size="72%">1</tspan><tspan dy="-3.5">(x) → </tspan>y<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="636" y="82" width="200" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="736" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="636" y="164" width="200" height="68" rx="10" fill="url(#s25-idle)" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,4"/>
+<text x="736" y="203" text-anchor="middle" font-size="14.5" font-style="italic" fill="#64748b">Idle</text>
+<line x1="859" y1="86" x2="859" y2="226" stroke="#3b73b9" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#s25-arr-blue)"/>
+<rect x="839" y="143" width="40" height="24" rx="12" fill="#eff6ff" stroke="#3b73b9" stroke-width="1.5"/>
+<text x="859" y="159" text-anchor="middle" font-size="12" font-weight="700" fill="#1e4b85">y<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="882" y="82" width="200" height="68" rx="10" fill="url(#s25-idle)" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,4"/>
+<text x="982" y="121" text-anchor="middle" font-size="14.5" font-style="italic" fill="#64748b">Idle</text>
+<rect x="882" y="164" width="200" height="68" rx="10" fill="#fde8e8" stroke="#e8676a" stroke-width="2"/>
+<text x="982" y="195" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#8f1d2c">Train</text>
+<text x="982" y="215" text-anchor="middle" font-size="13" fill="#8f1d2c">on y<tspan dy="3.5" font-size="72%">1</tspan></text>
+<text x="982" y="261" text-anchor="middle" font-size="15.5" font-weight="600" fill="#b42336">∇<tspan dy="3.5" font-size="72%">θ<tspan dy="2" font-size="80%">1</tspan></tspan><tspan dy="-5.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+</g>
+<!-- Time axis -->
+<line x1="144" y1="308" x2="1052" y2="308" stroke="#94a3b8" stroke-width="2" marker-end="url(#s25-arr-gray)"/>
+<text x="1064" y="313" font-size="13.5" fill="#6b7280">time</text>
+</svg>
+</div>
 
 ---
 
@@ -439,17 +576,108 @@ As an intermediate, what if we have some GPUs specializing in each task?
 
 <!-- cite-right: noukhovitch2024asynchronous -->
 
-The common solution is to constantly run inference and training on separate GPU nodes. **The model used for generation may be 1–N steps behind the training model.**
+The common solution is to run inference and training **simultaneously** on separate GPU groups. **The model used for generation is now 1–N steps behind the learner.**
 
-<!-- img-align: center -->
-
-![](assets/async_v_synch_rl_3.png)
-
-This turns out to be mostly "fine!" -- but it can be taken too far.
+<div class="rl-svg-wrap">
+<svg viewBox="0 0 1120 340" width="100%" class="rl-svg" role="img" aria-label="Asynchronous off-policy RL timeline: actors and learners overlap with 1-step stale batches">
+<defs>
+<pattern id="s26-sw" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#fef3c7"/>
+<rect width="5" height="10" fill="#fde68a"/>
+</pattern>
+<pattern id="s26-idle" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#f8fafc"/>
+<rect width="5" height="10" fill="#e5e7eb"/>
+</pattern>
+<marker id="s26-arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+</marker>
+<marker id="s26-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#3b73b9"/>
+</marker>
+<marker id="s26-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+</marker>
+<marker id="s26-arr-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#e8676a"/>
+</marker>
+</defs>
+<!-- Legend -->
+<g font-size="14" fill="#6b7280">
+<rect x="706" y="7" width="15" height="15" rx="4" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.8"/>
+<text x="728" y="19">Generate</text>
+<rect x="818" y="7" width="15" height="15" rx="4" fill="#fde8e8" stroke="#e8676a" stroke-width="1.8"/>
+<text x="840" y="19">Train</text>
+<line x1="904" y1="22" x2="904" y2="8" stroke="#d97706" stroke-width="2" stroke-dasharray="3,2" marker-end="url(#s26-arr-amber)"/>
+<text x="916" y="19">Weight sync / stale</text>
+</g>
+<!-- Outer board -->
+<rect x="10" y="34" width="1100" height="262" rx="16" fill="#f8fafc" stroke="#e5e7eb" stroke-width="1.6"/>
+<line x1="126" y1="54" x2="126" y2="276" stroke="#e5e7eb" stroke-width="1.6"/>
+<!-- Lane labels -->
+<g text-anchor="end">
+<text x="112" y="114" font-family="Rubik,sans-serif" font-size="17" font-weight="700" fill="#16213e">GPU 1</text>
+<text x="112" y="131" font-size="12.5" fill="#6b7280">actors</text>
+<text x="112" y="196" font-family="Rubik,sans-serif" font-size="17" font-weight="700" fill="#16213e">GPU 2</text>
+<text x="112" y="213" font-size="12.5" fill="#6b7280">learners</text>
+</g>
+<!-- Step 0: Warmup -->
+<g>
+<text x="244" y="68" text-anchor="middle" font-size="15.5" font-weight="600" fill="#1e4b85">θ<tspan dy="3.5" font-size="72%">0</tspan><tspan dy="-3.5">(x) → </tspan>y<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="144" y="82" width="200" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="244" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="144" y="164" width="200" height="68" rx="10" fill="url(#s26-idle)" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,4"/>
+<text x="244" y="203" text-anchor="middle" font-size="14.5" font-style="italic" fill="#64748b">Idle</text>
+</g>
+<!-- Step 1: First overlap (on-policy) -->
+<g class="fragment rl-svg-frag" data-colloquium-fragment="1">
+<line x1="367" y1="86" x2="367" y2="226" stroke="#3b73b9" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#s26-arr-blue)"/>
+<rect x="347" y="143" width="40" height="24" rx="12" fill="#eff6ff" stroke="#3b73b9" stroke-width="1.5"/>
+<text x="367" y="159" text-anchor="middle" font-size="12" font-weight="700" fill="#1e4b85">y<tspan dy="3.5" font-size="72%">0</tspan></text>
+<text x="490" y="68" text-anchor="middle" font-size="15.5" font-weight="600" fill="#1e4b85">θ<tspan dy="3.5" font-size="72%">0</tspan><tspan dy="-3.5">(x) → </tspan>y<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="390" y="82" width="200" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="490" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="390" y="164" width="200" height="68" rx="10" fill="#fde8e8" stroke="#e8676a" stroke-width="2"/>
+<text x="490" y="194" text-anchor="middle" font-family="Rubik,sans-serif" font-size="15.5" font-weight="600" fill="#8f1d2c">Train on y<tspan dy="3.5" font-size="72%">0</tspan></text>
+<text x="490" y="215" text-anchor="middle" font-size="13" fill="#8f1d2c">θ<tspan dy="3.5" font-size="72%">0</tspan><tspan dy="-3.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="444" y="250" width="92" height="26" rx="13" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.3"/>
+<text x="490" y="267" text-anchor="middle" font-size="12.5" font-weight="600" fill="#075985">on-policy</text>
+</g>
+<!-- Step 2: Steady state (1 step stale) -->
+<g class="fragment rl-svg-frag" data-colloquium-fragment="1">
+<line x1="613" y1="228" x2="613" y2="88" stroke="#d97706" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#s26-arr-amber)"/>
+<rect x="593" y="143" width="40" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+<text x="613" y="159" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<text x="736" y="68" text-anchor="middle" font-size="15.5" font-weight="600" fill="#1e4b85">θ<tspan dy="3.5" font-size="72%">1</tspan><tspan dy="-3.5">(x) → </tspan>y<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="636" y="82" width="200" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="736" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="636" y="164" width="200" height="68" rx="10" fill="#fde8e8" stroke="#d97706" stroke-width="2"/>
+<text x="736" y="194" text-anchor="middle" font-family="Rubik,sans-serif" font-size="15.5" font-weight="600" fill="#8f1d2c">Train on y<tspan dy="3.5" font-size="72%">1</tspan></text>
+<text x="736" y="215" text-anchor="middle" font-size="13" fill="#8f1d2c">θ<tspan dy="3.5" font-size="72%">1</tspan><tspan dy="-3.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="650" y="250" width="172" height="26" rx="13" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/>
+<text x="736" y="267" text-anchor="middle" font-size="12.5" font-weight="600" fill="#92400e">1 step stale (y<tspan dy="3.5" font-size="72%">1</tspan><tspan dy="-3.5"> ~ </tspan>θ<tspan dy="3.5" font-size="72%">0</tspan><tspan dy="-3.5">)</tspan></text>
+<line x1="859" y1="228" x2="859" y2="88" stroke="#d97706" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#s26-arr-amber)"/>
+<rect x="839" y="143" width="40" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+<text x="859" y="159" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<text x="982" y="68" text-anchor="middle" font-size="15.5" font-weight="600" fill="#1e4b85">θ<tspan dy="3.5" font-size="72%">2</tspan><tspan dy="-3.5">(x) → </tspan>y<tspan dy="3.5" font-size="72%">3</tspan></text>
+<rect x="882" y="82" width="200" height="68" rx="10" fill="#dbeafe" stroke="#3b73b9" stroke-width="2"/>
+<text x="982" y="122" text-anchor="middle" font-family="Rubik,sans-serif" font-size="16" font-weight="600" fill="#153a6b">Generate</text>
+<rect x="882" y="164" width="200" height="68" rx="10" fill="#fde8e8" stroke="#d97706" stroke-width="2"/>
+<text x="982" y="194" text-anchor="middle" font-family="Rubik,sans-serif" font-size="15.5" font-weight="600" fill="#8f1d2c">Train on y<tspan dy="3.5" font-size="72%">2</tspan></text>
+<text x="982" y="215" text-anchor="middle" font-size="13" fill="#8f1d2c">θ<tspan dy="3.5" font-size="72%">2</tspan><tspan dy="-3.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+<rect x="896" y="250" width="172" height="26" rx="13" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/>
+<text x="982" y="267" text-anchor="middle" font-size="12.5" font-weight="600" fill="#92400e">1 step stale (y<tspan dy="3.5" font-size="72%">2</tspan><tspan dy="-3.5"> ~ </tspan>θ<tspan dy="3.5" font-size="72%">1</tspan><tspan dy="-3.5">)</tspan></text>
+</g>
+<!-- Time axis -->
+<line x1="144" y1="318" x2="1052" y2="318" stroke="#94a3b8" stroke-width="2" marker-end="url(#s26-arr-gray)"/>
+<text x="1064" y="323" font-size="13.5" fill="#6b7280">time</text>
+</svg>
+</div>
 
 ---
 
 <!-- columns: 42/58 -->
+<!-- valign: center -->
 ## Synchronous vs. asynchronous training
 
 <!-- cite-right: noukhovitch2024asynchronous -->
@@ -468,7 +696,256 @@ Each batch of completions is scored and used for a short update window (one or a
 
 |||
 
-![Synchronous training idles GPUs; separating generation and training helps, but on-policy requires waiting. Async (off-policy) overlaps both for full utilization.](assets/async_v_synch_rl.png)
+<div class="rl-svg-wrap">
+<svg viewBox="0 0 680 468" width="100%" class="rl-svg" role="img" aria-label="Comparison of colocated sync, split sync, and async off-policy RL over the same wall-clock window">
+<defs>
+<pattern id="s27-sw" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#fef3c7"/>
+<rect width="5" height="10" fill="#fde68a"/>
+</pattern>
+<pattern id="s27-idle" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#f8fafc"/>
+<rect width="5" height="10" fill="#e5e7eb"/>
+</pattern>
+<marker id="s27-arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+</marker>
+<marker id="s27-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#3b73b9"/>
+</marker>
+<marker id="s27-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+</marker>
+<marker id="s27-arr-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#e8676a"/>
+</marker>
+</defs>
+<!-- Card 1: Colocated sync (y=4..148) -->
+<rect x="4" y="4" width="672" height="142" rx="14" fill="#f8fafc" stroke="#e5e7eb" stroke-width="1.6"/>
+<text x="20" y="32" font-family="Rubik,sans-serif" font-size="16.5" font-weight="700" fill="#16213e">1. Colocated sync</text>
+<rect x="470" y="14" width="82" height="24" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.2"/>
+<text x="511" y="30" text-anchor="middle" font-size="11.5" font-weight="600" fill="#075985">On-policy</text>
+<rect x="560" y="14" width="100" height="24" rx="12" fill="#fee2e2" stroke="#e8676a" stroke-width="1.2"/>
+<text x="610" y="30" text-anchor="middle" font-size="11.5" font-weight="600" fill="#991b1b">Switch tax</text>
+<text x="78" y="75" text-anchor="end" font-size="13" font-weight="600" fill="#6b7280">GPU 1</text>
+<text x="78" y="117" text-anchor="end" font-size="13" font-weight="600" fill="#6b7280">GPU 2</text>
+<!-- Colocated bars: gen 142, sw 28, tr 82, sw 28, gen 142, sw 28, tr 82 (gaps=6 -> total 568 inside 90..658) -->
+<g font-size="12.5" font-weight="600" text-anchor="middle">
+<!-- GPU 1 -->
+<rect x="90" y="53" width="142" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="161" y="73" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="238" y="53" width="28" height="32" rx="6" fill="url(#s27-sw)" stroke="#d97706" stroke-width="1.2"/>
+<rect x="272" y="53" width="82" height="32" rx="7" fill="#fde8e8" stroke="#e8676a" stroke-width="1.6"/>
+<text x="313" y="73" fill="#8f1d2c">Train</text>
+<rect x="360" y="53" width="28" height="32" rx="6" fill="url(#s27-sw)" stroke="#d97706" stroke-width="1.2"/>
+<rect x="394" y="53" width="142" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="465" y="73" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="542" y="53" width="28" height="32" rx="6" fill="url(#s27-sw)" stroke="#d97706" stroke-width="1.2"/>
+<rect x="576" y="53" width="82" height="32" rx="7" fill="#fde8e8" stroke="#e8676a" stroke-width="1.6"/>
+<text x="617" y="73" fill="#8f1d2c">Train</text>
+<!-- GPU 2 -->
+<rect x="90" y="95" width="142" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="161" y="115" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="238" y="95" width="28" height="32" rx="6" fill="url(#s27-sw)" stroke="#d97706" stroke-width="1.2"/>
+<rect x="272" y="95" width="82" height="32" rx="7" fill="#fde8e8" stroke="#e8676a" stroke-width="1.6"/>
+<text x="313" y="115" fill="#8f1d2c">Train</text>
+<rect x="360" y="95" width="28" height="32" rx="6" fill="url(#s27-sw)" stroke="#d97706" stroke-width="1.2"/>
+<rect x="394" y="95" width="142" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="465" y="115" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="542" y="95" width="28" height="32" rx="6" fill="url(#s27-sw)" stroke="#d97706" stroke-width="1.2"/>
+<rect x="576" y="95" width="82" height="32" rx="7" fill="#fde8e8" stroke="#e8676a" stroke-width="1.6"/>
+<text x="617" y="115" fill="#8f1d2c">Train</text>
+</g>
+<!-- Card 2: Split sync (y=162..304) -->
+<rect x="4" y="162" width="672" height="142" rx="14" fill="#f8fafc" stroke="#e5e7eb" stroke-width="1.6"/>
+<text x="20" y="190" font-family="Rubik,sans-serif" font-size="16.5" font-weight="700" fill="#16213e">2. Split sync</text>
+<rect x="470" y="172" width="82" height="24" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.2"/>
+<text x="511" y="188" text-anchor="middle" font-size="11.5" font-weight="600" fill="#075985">On-policy</text>
+<rect x="560" y="172" width="100" height="24" rx="12" fill="#fee2e2" stroke="#e8676a" stroke-width="1.2"/>
+<text x="610" y="188" text-anchor="middle" font-size="11.5" font-weight="600" fill="#991b1b">~50% idle</text>
+<text x="78" y="233" text-anchor="end" font-size="13" font-weight="600" fill="#6b7280">Actors</text>
+<text x="78" y="275" text-anchor="end" font-size="13" font-weight="600" fill="#6b7280">Learners</text>
+<!-- 4 slots of w=136, gap=8 -> 568 inside 90..658 -->
+<g font-size="12.5" font-weight="600" text-anchor="middle">
+<rect x="90" y="211" width="136" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="158" y="231" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="234" y="211" width="136" height="32" rx="7" fill="url(#s27-idle)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5,3"/>
+<text x="302" y="231" fill="#64748b" font-weight="500" font-style="italic">Idle</text>
+<rect x="378" y="211" width="136" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="446" y="231" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="522" y="211" width="136" height="32" rx="7" fill="url(#s27-idle)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5,3"/>
+<text x="590" y="231" fill="#64748b" font-weight="500" font-style="italic">Idle</text>
+<rect x="90" y="253" width="136" height="32" rx="7" fill="url(#s27-idle)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5,3"/>
+<text x="158" y="273" fill="#64748b" font-weight="500" font-style="italic">Idle</text>
+<rect x="234" y="253" width="136" height="32" rx="7" fill="#fde8e8" stroke="#e8676a" stroke-width="1.6"/>
+<text x="302" y="273" fill="#8f1d2c">Train (y<tspan dy="3.5" font-size="72%">0</tspan><tspan dy="-3.5">)</tspan></text>
+<rect x="378" y="253" width="136" height="32" rx="7" fill="url(#s27-idle)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5,3"/>
+<text x="446" y="273" fill="#64748b" font-weight="500" font-style="italic">Idle</text>
+<rect x="522" y="253" width="136" height="32" rx="7" fill="#fde8e8" stroke="#e8676a" stroke-width="1.6"/>
+<text x="590" y="273" fill="#8f1d2c">Train (y<tspan dy="3.5" font-size="72%">1</tspan><tspan dy="-3.5">)</tspan></text>
+</g>
+<!-- Card 3: Async off-policy (y=320..462) -->
+<rect x="4" y="320" width="672" height="142" rx="14" fill="#fffafb" stroke="#e8676a" stroke-width="1.8"/>
+<text x="20" y="348" font-family="Rubik,sans-serif" font-size="16.5" font-weight="700" fill="#16213e">3. Async off-policy</text>
+<rect x="470" y="330" width="82" height="24" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="1.2"/>
+<text x="511" y="346" text-anchor="middle" font-size="11.5" font-weight="600" fill="#92400e">1–N stale</text>
+<rect x="560" y="330" width="100" height="24" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="1.2"/>
+<text x="610" y="346" text-anchor="middle" font-size="11.5" font-weight="600" fill="#166534">High util.</text>
+<text x="78" y="391" text-anchor="end" font-size="13" font-weight="600" fill="#6b7280">Actors</text>
+<text x="78" y="433" text-anchor="end" font-size="13" font-weight="600" fill="#6b7280">Learners</text>
+<!-- 5 slots of w=106, gap=10 -> 570 inside 90..660; amber sync lines centered in gaps 317, 433, 549 -->
+<g font-size="12.5" font-weight="600" text-anchor="middle">
+<!-- Actors -->
+<rect x="90" y="369" width="106" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="143" y="389" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="206" y="369" width="106" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="259" y="389" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="322" y="369" width="106" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="375" y="389" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="438" y="369" width="106" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="491" y="389" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="554" y="369" width="106" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="607" y="389" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+<!-- Learners -->
+<rect x="90" y="411" width="106" height="32" rx="7" fill="url(#s27-idle)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5,3"/>
+<text x="143" y="431" fill="#64748b" font-weight="500" font-style="italic">Idle</text>
+<rect x="206" y="411" width="106" height="32" rx="7" fill="#fde8e8" stroke="#e8676a" stroke-width="1.6"/>
+<text x="259" y="431" fill="#8f1d2c">→ θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="322" y="411" width="106" height="32" rx="7" fill="#fde8e8" stroke="#d97706" stroke-width="1.6"/>
+<text x="375" y="431" fill="#8f1d2c">→ θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="438" y="411" width="106" height="32" rx="7" fill="#fde8e8" stroke="#d97706" stroke-width="1.6"/>
+<text x="491" y="431" fill="#8f1d2c">→ θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+<rect x="554" y="411" width="106" height="32" rx="7" fill="#fde8e8" stroke="#d97706" stroke-width="1.6"/>
+<text x="607" y="431" fill="#8f1d2c">→ θ<tspan dy="3.5" font-size="72%">4</tspan></text>
+<!-- Centered amber sync ticks in gaps -->
+<line x1="317" y1="369" x2="317" y2="443" stroke="#d97706" stroke-width="2" stroke-dasharray="4,3"/>
+<line x1="433" y1="369" x2="433" y2="443" stroke="#d97706" stroke-width="2" stroke-dasharray="4,3"/>
+<line x1="549" y1="369" x2="549" y2="443" stroke="#d97706" stroke-width="2" stroke-dasharray="4,3"/>
+</g>
+</svg>
+</div>
+
+---
+
+## Long-tail completions can dominate generation time (and cause more idle compute)
+
+<!-- cite-right: teamolmo2025olmo3 -->
+
+<div class="rl-svg-wrap">
+<svg viewBox="0 0 1120 480" class="rl-svg" style="max-height:435px;width:auto;margin:0 auto;" role="img" aria-label="Zooming into one async generation block reveals static batching idle slots waiting on a long-tail straggler">
+<defs>
+<pattern id="s28-sw" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#fef3c7"/>
+<rect width="5" height="10" fill="#fde68a"/>
+</pattern>
+<pattern id="s28-idle" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#f8fafc"/>
+<rect width="5" height="10" fill="#e5e7eb"/>
+</pattern>
+<marker id="s28-arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+</marker>
+<marker id="s28-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#3b73b9"/>
+</marker>
+<marker id="s28-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+</marker>
+<marker id="s28-arr-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#e8676a"/>
+</marker>
+</defs>
+<!-- Zoom cone connecting Gen θ1 (506..692, y=369) to top card (16..1104, y=292) -->
+<polygon points="16,292 1104,292 692,366 506,366" fill="rgba(59, 115, 185, 0.08)"/>
+<line x1="16" y1="292" x2="506" y2="354" stroke="#3b73b9" stroke-width="2" stroke-dasharray="6,4"/>
+<line x1="1104" y1="292" x2="692" y2="354" stroke="#3b73b9" stroke-width="2" stroke-dasharray="6,4"/>
+<!-- Top zoomed-in card -->
+<rect x="10" y="6" width="1100" height="286" rx="16" fill="#ffffff" stroke="#3b73b9" stroke-width="2.2"/>
+<text x="32" y="37" font-family="Rubik,sans-serif" font-size="17" font-weight="700" fill="#153a6b">Inside Gen θ<tspan dy="3.5" font-size="72%">1</tspan><tspan dy="-3.5"> — static batch of 5 sequences</tspan></text>
+<!-- Card legend -->
+<g font-size="13" fill="#6b7280">
+<rect x="758" y="23" width="14" height="14" rx="3.5" fill="#fbcfe8" stroke="#db2777" stroke-width="1.4"/>
+<text x="778" y="35">Prefill</text>
+<rect x="832" y="23" width="14" height="14" rx="3.5" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.5"/>
+<text x="852" y="35">Decoding</text>
+<rect x="932" y="23" width="14" height="14" rx="3.5" fill="url(#s28-idle)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="3,2"/>
+<text x="952" y="35">Idle (slot blocked)</text>
+</g>
+<!-- 5 sequence rows -->
+<text x="62" y="80" text-anchor="end" font-family="Rubik,sans-serif" font-size="14.5" font-weight="700" fill="#6b7280">S1</text>
+<path d="M 79 58 H 104 V 92 H 79 Q 74 92 74 87 V 63 Q 74 58 79 58 Z" fill="#fbcfe8" stroke="#db2777" stroke-width="1.5"/>
+<rect x="104" y="58" width="210" height="34" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.5"/>
+<path d="M 314 58 H 351 Q 356 58 356 63 V 87 Q 356 92 351 92 H 314 Z" fill="#1e4b85"/>
+<text x="335" y="79" text-anchor="middle" font-family="Rubik,sans-serif" font-size="11.5" font-weight="700" fill="#ffffff">EOS</text>
+<rect x="362" y="58" width="722" height="34" rx="6" fill="url(#s28-idle)" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="723.0" y="79" text-anchor="middle" font-size="12.5" font-style="italic" fill="#64748b">Idle — waiting for S4</text>
+<text x="62" y="124" text-anchor="end" font-family="Rubik,sans-serif" font-size="14.5" font-weight="700" fill="#6b7280">S2</text>
+<path d="M 79 102 H 104 V 136 H 79 Q 74 136 74 131 V 107 Q 74 102 79 102 Z" fill="#fbcfe8" stroke="#db2777" stroke-width="1.5"/>
+<rect x="104" y="102" width="365" height="34" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.5"/>
+<path d="M 469 102 H 506 Q 511 102 511 107 V 131 Q 511 136 506 136 H 469 Z" fill="#1e4b85"/>
+<text x="490" y="123" text-anchor="middle" font-family="Rubik,sans-serif" font-size="11.5" font-weight="700" fill="#ffffff">EOS</text>
+<rect x="517" y="102" width="567" height="34" rx="6" fill="url(#s28-idle)" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="800.5" y="123" text-anchor="middle" font-size="12.5" font-style="italic" fill="#64748b">Idle — waiting for S4</text>
+<text x="62" y="168" text-anchor="end" font-family="Rubik,sans-serif" font-size="14.5" font-weight="700" fill="#6b7280">S3</text>
+<path d="M 79 146 H 104 V 180 H 79 Q 74 180 74 175 V 151 Q 74 146 79 146 Z" fill="#fbcfe8" stroke="#db2777" stroke-width="1.5"/>
+<rect x="104" y="146" width="155" height="34" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.5"/>
+<path d="M 259 146 H 296 Q 301 146 301 151 V 175 Q 301 180 296 180 H 259 Z" fill="#1e4b85"/>
+<text x="280" y="167" text-anchor="middle" font-family="Rubik,sans-serif" font-size="11.5" font-weight="700" fill="#ffffff">EOS</text>
+<rect x="307" y="146" width="777" height="34" rx="6" fill="url(#s28-idle)" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="695.5" y="167" text-anchor="middle" font-size="12.5" font-style="italic" fill="#64748b">Idle — waiting for S4</text>
+<text x="62" y="212" text-anchor="end" font-family="Rubik,sans-serif" font-size="14.5" font-weight="700" fill="#b42336">S4</text>
+<path d="M 79 190 H 104 V 224 H 79 Q 74 224 74 219 V 195 Q 74 190 79 190 Z" fill="#fbcfe8" stroke="#db2777" stroke-width="1.5"/>
+<rect x="104" y="190" width="938" height="34" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="116" y="212" font-size="13.5" font-weight="600" fill="#1e3a8a">Long-tail straggler (e.g., 32K tokens or 200 tool calls)</text>
+<path d="M 1042 190 H 1079 Q 1084 190 1084 195 V 219 Q 1084 224 1079 224 H 1042 Z" fill="#b42336"/>
+<text x="1063" y="211" text-anchor="middle" font-family="Rubik,sans-serif" font-size="11.5" font-weight="700" fill="#ffffff">EOS</text>
+<text x="62" y="256" text-anchor="end" font-family="Rubik,sans-serif" font-size="14.5" font-weight="700" fill="#6b7280">S5</text>
+<path d="M 79 234 H 104 V 268 H 79 Q 74 268 74 263 V 239 Q 74 234 79 234 Z" fill="#fbcfe8" stroke="#db2777" stroke-width="1.5"/>
+<rect x="104" y="234" width="445" height="34" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.5"/>
+<path d="M 549 234 H 586 Q 591 234 591 239 V 263 Q 591 268 586 268 H 549 Z" fill="#1e4b85"/>
+<text x="570" y="255" text-anchor="middle" font-family="Rubik,sans-serif" font-size="11.5" font-weight="700" fill="#ffffff">EOS</text>
+<rect x="597" y="234" width="487" height="34" rx="6" fill="url(#s28-idle)" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="840.5" y="255" text-anchor="middle" font-size="12.5" font-style="italic" fill="#64748b">Idle — waiting for S4</text>
+<!-- Batch barrier -->
+<line x1="1086" y1="54" x2="1086" y2="272" stroke="#e8676a" stroke-width="2.2" stroke-dasharray="5,4"/>
+<!-- Bottom async strip -->
+<rect x="10" y="350" width="1100" height="124" rx="14" fill="#fffafb" stroke="#e8676a" stroke-width="1.8"/>
+<text x="100" y="391" text-anchor="end" font-size="13.5" font-weight="600" fill="#6b7280">Actors</text>
+<text x="100" y="431" text-anchor="end" font-size="13.5" font-weight="600" fill="#6b7280">Learners</text>
+<text x="28" y="462" font-family="Rubik,sans-serif" font-size="13.5" font-weight="700" fill="#16213e">Async off-policy (from previous slide)</text>
+<!-- Crisp blue bracket sitting right above Gen θ1 (506..692) -->
+<path d="M 506 367 V 357 H 692 V 367" fill="none" stroke="#1d4ed8" stroke-width="2.4"/>
+<!-- 5 bars: w=186, gap=10 -> x=114, 310, 506, 702, 898 -->
+<g font-size="13" font-weight="600" text-anchor="middle">
+<!-- Actors -->
+<rect x="114" y="369" width="186" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="207" y="390" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="310" y="369" width="186" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="403" y="390" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="506" y="369" width="186" height="32" rx="7" fill="#bfdbfe" stroke="#1d4ed8" stroke-width="2.4"/>
+<text x="599" y="390" fill="#1e3a8a">Gen θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="702" y="369" width="186" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="795" y="390" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="898" y="369" width="186" height="32" rx="7" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.6"/>
+<text x="991" y="390" fill="#153a6b">Gen θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+<!-- Learners -->
+<rect x="114" y="409" width="186" height="32" rx="7" fill="url(#s28-idle)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5,3"/>
+<text x="207" y="430" fill="#64748b" font-weight="500" font-style="italic">Idle</text>
+<rect x="310" y="409" width="186" height="32" rx="7" fill="#fde8e8" stroke="#e8676a" stroke-width="1.6"/>
+<text x="403" y="430" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="506" y="409" width="186" height="32" rx="7" fill="#fde8e8" stroke="#d97706" stroke-width="1.6"/>
+<text x="599" y="430" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="702" y="409" width="186" height="32" rx="7" fill="#fde8e8" stroke="#d97706" stroke-width="1.6"/>
+<text x="795" y="430" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+<rect x="898" y="409" width="186" height="32" rx="7" fill="#fde8e8" stroke="#d97706" stroke-width="1.6"/>
+<text x="991" y="430" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">4</tspan></text>
+<!-- Sync ticks cleanly centered in gaps (501, 697, 893) -->
+<line x1="501" y1="369" x2="501" y2="441" stroke="#d97706" stroke-width="2" stroke-dasharray="4,3"/>
+<line x1="697" y1="369" x2="697" y2="441" stroke="#d97706" stroke-width="2" stroke-dasharray="4,3"/>
+<line x1="893" y1="369" x2="893" y2="441" stroke="#d97706" stroke-width="2" stroke-dasharray="4,3"/>
+</g>
+</svg>
+</div>
 
 ---
 
@@ -534,6 +1011,193 @@ The canonical reference for inflight weight updates is **PipelineRL** [@piche202
 
 ---
 
+## Inflight updates in practice: Actors and learners out of sync
+
+<!-- cite-right: piche2025pipelinerl -->
+
+Generations are packed -- usually as tokens -- until the next RL step can be taken. After that step, the weights are synced. Hence, the name, asynchronous RL. Batches are continually filled by completions over time. Learning steps are taken once a full batch is created.
+
+<div class="rl-svg-wrap">
+<svg viewBox="0 0 1120 358" width="100%" class="rl-svg" role="img" aria-label="Inflight updates: continuous-batching actor slots pack rollouts like bricks while async learners broadcast weight updates mid-sequence">
+<defs>
+<pattern id="s32-idle" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#f8fafc"/>
+<rect width="5" height="10" fill="#e5e7eb"/>
+</pattern>
+<marker id="s32-arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+</marker>
+<marker id="s32-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+</marker>
+<clipPath id="s32-b0"><rect x="124" y="72" width="404" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b1"><rect x="536" y="72" width="294" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b2"><rect x="838" y="72" width="252" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b3"><rect x="124" y="110" width="184" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b4"><rect x="316" y="110" width="706" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b5"><rect x="1030" y="110" width="60" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b6"><rect x="124" y="148" width="330" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b7"><rect x="462" y="148" width="298" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b8"><rect x="768" y="148" width="322" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b9"><rect x="124" y="186" width="134" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b10"><rect x="266" y="186" width="336" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b11"><rect x="610" y="186" width="358" height="30" rx="6"/></clipPath>
+<clipPath id="s32-b12"><rect x="976" y="186" width="114" height="30" rx="6"/></clipPath>
+</defs>
+<!-- Legend (with proper dashed-arrow swatch for Inflight sync!) -->
+<g font-size="13.5" fill="#6b7280">
+<rect x="614" y="7" width="15" height="15" rx="4" fill="#dbeafe" stroke="#3b73b9" stroke-width="1.5"/>
+<text x="635" y="19">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="668" y="7" width="15" height="15" rx="4" fill="#bae6fd" stroke="#0284c7" stroke-width="1.5"/>
+<text x="689" y="19">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="722" y="7" width="15" height="15" rx="4" fill="#c7d2fe" stroke="#4f46e5" stroke-width="1.5"/>
+<text x="743" y="19">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="776" y="7" width="15" height="15" rx="4" fill="#ddd6fe" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="797" y="19">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+<rect x="836" y="7" width="15" height="15" rx="4" fill="#fde8e8" stroke="#e8676a" stroke-width="1.6"/>
+<text x="857" y="19">Train</text>
+<line x1="922" y1="22" x2="922" y2="8" stroke="#d97706" stroke-width="2" stroke-dasharray="3,2" marker-end="url(#s32-arr-amber)"/>
+<text x="933" y="19">Inflight weight sync</text>
+</g>
+<!-- Outer board -->
+<rect x="10" y="34" width="1100" height="284" rx="16" fill="#f8fafc" stroke="#e5e7eb" stroke-width="1.6"/>
+<line x1="110" y1="50" x2="110" y2="304" stroke="#e5e7eb" stroke-width="1.6"/>
+<!-- Left labels -->
+<g text-anchor="end">
+<text x="98" y="61" font-family="Rubik,sans-serif" font-size="14.5" font-weight="700" fill="#16213e">Actors</text>
+<text x="98" y="92" font-size="13" fill="#6b7280">Slot 1</text>
+<text x="98" y="130" font-size="13" fill="#6b7280">Slot 2</text>
+<text x="98" y="168" font-size="13" fill="#6b7280">Slot 3</text>
+<text x="98" y="206" font-size="13" fill="#6b7280">Slot 4</text>
+<text x="98" y="276" font-family="Rubik,sans-serif" font-size="15.5" font-weight="700" fill="#16213e">Learners</text>
+<text x="98" y="293" font-size="12" fill="#6b7280">async</text>
+</g>
+<!-- Callout pill for Slot 2 multi-weight rollout -->
+<rect x="316" y="43" width="384" height="22" rx="11" fill="#fff1f2" stroke="#e8676a" stroke-width="1.2"/>
+<text x="508" y="58" text-anchor="middle" font-size="12" font-weight="600" fill="#991b1b">Slot 2 rollout spans θ<tspan dy="3.5" font-size="72%">0</tspan><tspan dy="-3.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">1</tspan><tspan dy="-3.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">2</tspan><tspan dy="-3.5"> → </tspan>θ<tspan dy="3.5" font-size="72%">3</tspan><tspan dy="-3.5"> (shared KV cache)</tspan></text>
+<!-- Actor bricks -->
+<g clip-path="url(#s32-b0)">
+<rect x="124.0" y="72" width="272.0" height="30" fill="#dbeafe"/>
+<text x="260.0" y="91.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e3a8a">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="396.0" y="72" width="132.0" height="30" fill="#bae6fd"/>
+<text x="462.0" y="91.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+</g>
+<rect x="124" y="72" width="404" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b1)">
+<rect x="536.0" y="72" width="126.0" height="30" fill="#bae6fd"/>
+<text x="599.0" y="91.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="662.0" y="72" width="168.0" height="30" fill="#c7d2fe"/>
+<text x="746.0" y="91.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+</g>
+<rect x="536" y="72" width="294" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b2)">
+<rect x="838.0" y="72" width="72.0" height="30" fill="#c7d2fe"/>
+<text x="874.0" y="91.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="910.0" y="72" width="180.0" height="30" fill="#ddd6fe"/>
+<text x="1000.0" y="91.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4c1d95">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+</g>
+<rect x="838" y="72" width="252" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b3)">
+<rect x="124.0" y="110" width="184.0" height="30" fill="#dbeafe"/>
+<text x="216.0" y="129.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e3a8a">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+</g>
+<rect x="124" y="110" width="184" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b4)">
+<rect x="316.0" y="110" width="80.0" height="30" fill="#dbeafe"/>
+<text x="356.0" y="129.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e3a8a">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="396.0" y="110" width="266.0" height="30" fill="#bae6fd"/>
+<text x="529.0" y="129.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="662.0" y="110" width="248.0" height="30" fill="#c7d2fe"/>
+<text x="786.0" y="129.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="910.0" y="110" width="112.0" height="30" fill="#ddd6fe"/>
+<text x="966.0" y="129.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4c1d95">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+</g>
+<rect x="316" y="110" width="706" height="30" rx="6" fill="none" stroke="#b42336" stroke-width="2.2"/>
+<g clip-path="url(#s32-b5)">
+<rect x="1030.0" y="110" width="60.0" height="30" fill="#ddd6fe"/>
+<text x="1060.0" y="129.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4c1d95">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+</g>
+<rect x="1030" y="110" width="60" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b6)">
+<rect x="124.0" y="148" width="272.0" height="30" fill="#dbeafe"/>
+<text x="260.0" y="167.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e3a8a">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="396.0" y="148" width="58.0" height="30" fill="#bae6fd"/>
+<text x="425.0" y="167.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+</g>
+<rect x="124" y="148" width="330" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b7)">
+<rect x="462.0" y="148" width="200.0" height="30" fill="#bae6fd"/>
+<text x="562.0" y="167.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="662.0" y="148" width="98.0" height="30" fill="#c7d2fe"/>
+<text x="711.0" y="167.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+</g>
+<rect x="462" y="148" width="298" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b8)">
+<rect x="768.0" y="148" width="142.0" height="30" fill="#c7d2fe"/>
+<text x="839.0" y="167.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="910.0" y="148" width="180.0" height="30" fill="#ddd6fe"/>
+<text x="1000.0" y="167.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4c1d95">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+</g>
+<rect x="768" y="148" width="322" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b9)">
+<rect x="124.0" y="186" width="134.0" height="30" fill="#dbeafe"/>
+<text x="191.0" y="205.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e3a8a">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+</g>
+<rect x="124" y="186" width="134" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b10)">
+<rect x="266.0" y="186" width="130.0" height="30" fill="#dbeafe"/>
+<text x="331.0" y="205.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e3a8a">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="396.0" y="186" width="206.0" height="30" fill="#bae6fd"/>
+<text x="499.0" y="205.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+</g>
+<rect x="266" y="186" width="336" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b11)">
+<rect x="610.0" y="186" width="52.0" height="30" fill="#bae6fd"/>
+<text x="636.0" y="205.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="662.0" y="186" width="248.0" height="30" fill="#c7d2fe"/>
+<text x="786.0" y="205.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="910.0" y="186" width="58.0" height="30" fill="#ddd6fe"/>
+<text x="939.0" y="205.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4c1d95">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+</g>
+<rect x="610" y="186" width="358" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s32-b12)">
+<rect x="976.0" y="186" width="114.0" height="30" fill="#ddd6fe"/>
+<text x="1033.0" y="205.8" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4c1d95">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+</g>
+<rect x="976" y="186" width="114" height="30" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<!-- Learners row (y=258..302) -->
+<g font-size="13.5" font-weight="600" text-anchor="middle">
+<rect x="124" y="258" width="92" height="44" rx="8" fill="url(#s32-idle)" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="170" y="285" fill="#64748b" font-weight="500" font-style="italic">Idle</text>
+<rect x="224" y="258" width="166" height="44" rx="8" fill="#fde8e8" stroke="#e8676a" stroke-width="1.8"/>
+<text x="307" y="285" font-family="Rubik,sans-serif" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="402" y="258" width="254" height="44" rx="8" fill="#fde8e8" stroke="#e8676a" stroke-width="1.8"/>
+<text x="529" y="285" font-family="Rubik,sans-serif" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="668" y="258" width="236" height="44" rx="8" fill="#fde8e8" stroke="#e8676a" stroke-width="1.8"/>
+<text x="786" y="285" font-family="Rubik,sans-serif" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+<rect x="916" y="258" width="174" height="44" rx="8" fill="#fde8e8" stroke="#e8676a" stroke-width="1.8"/>
+<text x="1003" y="285" font-family="Rubik,sans-serif" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">4</tspan></text>
+</g>
+<!-- Vertical inflight sync arrows cleanly centered in gaps (396, 662, 910) -->
+<g>
+<line x1="396" y1="302" x2="396" y2="70" stroke="#d97706" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#s32-arr-amber)"/>
+<rect x="374" y="226" width="44" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+<text x="396" y="242" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<line x1="662" y1="302" x2="662" y2="70" stroke="#d97706" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#s32-arr-amber)"/>
+<rect x="640" y="226" width="44" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+<text x="662" y="242" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<line x1="910" y1="302" x2="910" y2="70" stroke="#d97706" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#s32-arr-amber)"/>
+<rect x="888" y="226" width="44" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+<text x="910" y="242" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+</g>
+<!-- Time axis -->
+<line x1="124" y1="338" x2="1052" y2="338" stroke="#94a3b8" stroke-width="2" marker-end="url(#s32-arr-gray)"/>
+<text x="1064" y="343" font-size="13.5" fill="#6b7280">time</text>
+</svg>
+</div>
+
+---
+
 ## One training step in code
 
 ```python
@@ -561,6 +1225,101 @@ sampler.load_weights(model)
 
 ## The inference → training handoff
 
+<div class="rl-svg-wrap rl-svg-wrap--anchor">
+<svg viewBox="0 0 1120 132" width="100%" class="rl-svg" role="img" aria-label="Inflight async timeline pinpointing rollout handoff 1 into a new training step and weight sync 2 back to actors">
+<defs>
+<pattern id="s34-idle" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<rect width="10" height="10" fill="#f8fafc"/>
+<rect width="5" height="10" fill="#e5e7eb"/>
+</pattern>
+<marker id="s34-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+</marker>
+<marker id="s34-arr-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M 0 1 L 10 5 L 0 9 z" fill="#e8676a"/>
+</marker>
+<clipPath id="s34-a0"><rect x="104" y="16" width="334" height="22" rx="6"/></clipPath>
+<clipPath id="s34-a1"><rect x="446" y="16" width="424" height="22" rx="6"/></clipPath>
+<clipPath id="s34-a2"><rect x="878" y="16" width="218" height="22" rx="6"/></clipPath>
+<clipPath id="s34-a3"><rect x="104" y="42" width="152" height="22" rx="6"/></clipPath>
+<clipPath id="s34-a4"><rect x="264" y="42" width="710" height="22" rx="6"/></clipPath>
+<clipPath id="s34-a5"><rect x="982" y="42" width="114" height="22" rx="6"/></clipPath>
+</defs>
+<rect x="4" y="4" width="1112" height="124" rx="14" fill="#f8fafc" stroke="#e5e7eb" stroke-width="1.6"/>
+<line x1="92" y1="16" x2="92" y2="116" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="80" y="44" text-anchor="end" font-family="Rubik,sans-serif" font-size="14" font-weight="700" fill="#16213e">Actors</text>
+<text x="80" y="109" text-anchor="end" font-family="Rubik,sans-serif" font-size="14" font-weight="700" fill="#16213e">Learners</text>
+<!-- Actor bricks -->
+<g clip-path="url(#s34-a0)">
+<rect x="104.0" y="16" width="258.0" height="22" fill="#dbeafe"/>
+<text x="233.0" y="30.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e3a8a">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="362.0" y="16" width="76.0" height="22" fill="#bae6fd"/>
+<text x="400.0" y="30.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+</g>
+<rect x="104" y="16" width="334" height="22" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s34-a1)">
+<rect x="446.0" y="16" width="288.0" height="22" fill="#bae6fd"/>
+<text x="590.0" y="30.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="734.0" y="16" width="136.0" height="22" fill="#c7d2fe"/>
+<text x="802.0" y="30.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+</g>
+<rect x="446" y="16" width="424" height="22" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s34-a2)">
+<rect x="878.0" y="16" width="138.0" height="22" fill="#c7d2fe"/>
+<text x="947.0" y="30.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="1016.0" y="16" width="80.0" height="22" fill="#ddd6fe"/>
+<text x="1056.0" y="30.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4c1d95">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+</g>
+<rect x="878" y="16" width="218" height="22" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s34-a3)">
+<rect x="104.0" y="42" width="152.0" height="22" fill="#dbeafe"/>
+<text x="180.0" y="56.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e3a8a">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+</g>
+<rect x="104" y="42" width="152" height="22" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s34-a4)">
+<rect x="264.0" y="42" width="98.0" height="22" fill="#dbeafe"/>
+<text x="313.0" y="56.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e3a8a">θ<tspan dy="3.5" font-size="72%">0</tspan></text>
+<rect x="362.0" y="42" width="372.0" height="22" fill="#bae6fd"/>
+<text x="548.0" y="56.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c4a6e">θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="734.0" y="42" width="240.0" height="22" fill="#c7d2fe"/>
+<text x="854.0" y="56.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+</g>
+<rect x="264" y="42" width="710" height="22" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<g clip-path="url(#s34-a5)">
+<rect x="982.0" y="42" width="34.0" height="22" fill="#c7d2fe"/>
+<rect x="1016.0" y="42" width="80.0" height="22" fill="#ddd6fe"/>
+<text x="1056.0" y="56.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4c1d95">θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+</g>
+<rect x="982" y="42" width="114" height="22" rx="6" fill="none" stroke="#335c91" stroke-width="1.4"/>
+<!-- Subtle sync lines at θ1 (362) and θ3 (1016) -->
+<line x1="362" y1="118" x2="362" y2="16" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4,3" opacity="0.55"/>
+<line x1="1016" y1="118" x2="1016" y2="16" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4,3" opacity="0.55"/>
+<!-- Learners row (y=90..118) -->
+<g font-size="13" font-weight="600" text-anchor="middle">
+<rect x="104" y="90" width="60" height="28" rx="6" fill="url(#s34-idle)" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4,3"/>
+<rect x="172" y="90" width="184" height="28" rx="6" fill="#fde8e8" stroke="#e8676a" stroke-width="1.5"/>
+<text x="264" y="109" font-family="Rubik,sans-serif" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">1</tspan></text>
+<rect x="448" y="90" width="280" height="28" rx="6" fill="#fde8e8" stroke="#e8676a" stroke-width="2.2"/>
+<text x="588" y="109" font-family="Rubik,sans-serif" fill="#8f1d2c">New step: Train → θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+<rect x="742" y="90" width="268" height="28" rx="6" fill="#fde8e8" stroke="#e8676a" stroke-width="1.5"/>
+<text x="876" y="109" font-family="Rubik,sans-serif" fill="#8f1d2c">Train → θ<tspan dy="3.5" font-size="72%">3</tspan></text>
+<rect x="1024" y="90" width="72" height="28" rx="6" fill="#fde8e8" stroke="#e8676a" stroke-width="1.5"/>
+</g>
+<!-- Pin 1: Rollouts enter New step (x=442, arrow down) -->
+<line x1="442" y1="16" x2="442" y2="85" stroke="#1d4ed8" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#s34-arr-blue)"/>
+<rect x="401" y="67" width="82" height="20" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.4"/>
+<circle cx="412" cy="77" r="7.5" fill="#1d4ed8"/>
+<text x="412" y="81" text-anchor="middle" font-family="Rubik,sans-serif" font-size="10.5" font-weight="700" fill="#ffffff">1</text>
+<text x="424" y="81" font-size="11.5" font-weight="700" fill="#1e3a8a">rollouts</text>
+<!-- Pin 2: Weight sync θ2 up to Actors (x=734, arrow up) -->
+<line x1="734" y1="118" x2="734" y2="21" stroke="#e8676a" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#s34-arr-coral)"/>
+<rect x="692" y="67" width="84" height="20" rx="10" fill="#fff1f2" stroke="#e8676a" stroke-width="1.4"/>
+<circle cx="703" cy="77" r="7.5" fill="#e8676a"/>
+<text x="703" y="81" text-anchor="middle" font-family="Rubik,sans-serif" font-size="10.5" font-weight="700" fill="#ffffff">2</text>
+<text x="715" y="81" font-size="11.5" font-weight="700" fill="#991b1b">sync θ<tspan dy="3.5" font-size="72%">2</tspan></text>
+</svg>
+</div>
+
 <div class="handoff-grid">
 <div class="handoff-box">
 <h3>Inference GPUs</h3>
@@ -574,13 +1333,13 @@ sampler.load_weights(model)
 
 <div class="handoff-arrows">
 <div class="handoff-arrow">
-<span class="arrow-glyph">⟶</span>
+<div class="arrow-glyph"><span class="handoff-badge handoff-badge--1">1</span> ⟶</div>
 <strong>tokens + rewards</strong><br>
 + optional <span class="math inline">\log q</span><br>
 <small>(never activations)</small>
 </div>
 <div class="handoff-arrow handoff-arrow--back">
-<span class="arrow-glyph">⟵</span>
+<div class="arrow-glyph"><span class="handoff-badge handoff-badge--2">2</span> ⟵</div>
 <strong>updated weights <span class="math inline">\theta</span></strong><br>
 <small>(periodic / inflight NCCL)</small>
 </div>
@@ -632,6 +1391,118 @@ $$
 
 ---
 
+## The LM head fp32 fix
+
+<!-- cite-right: minimax2025minimax_m1 -->
+
+<div style="display:flex;justify-content:center;align-items:center;margin-top:0.2em;">
+<svg viewBox="0 0 1000 500" width="100%" style="max-width:980px;height:auto;font-family:Poppins,sans-serif;" role="img" aria-label="MiniMax-M1 architecture diagram highlighting the Linear output layer (LM head) upgraded from BF16 to FP32">
+  <defs>
+    <marker id="mm-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1e293b"/>
+    </marker>
+    <marker id="mm-arr-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e8676a"/>
+    </marker>
+  </defs>
+
+  <!-- Outer model container (Raschka style) -->
+  <rect x="108" y="36" width="352" height="410" rx="26" fill="#eef0f4" stroke="#1e293b" stroke-width="2"/>
+  <text x="284" y="22" text-anchor="middle" font-family="Rubik,sans-serif" font-size="17" font-weight="700" fill="#16213e">MiniMax-M1 (456B · 45.9B active)</text>
+
+  <!-- Top output arrow -->
+  <line x1="284" y1="56" x2="284" y2="34" stroke="#1e293b" stroke-width="2" marker-end="url(#mm-arr)"/>
+
+  <!-- LM Head (MODIFIED) -->
+  <rect x="164" y="56" width="240" height="40" rx="10" fill="#fde8e8" stroke="#e8676a" stroke-width="3"/>
+  <text x="284" y="81" text-anchor="middle" font-family="Rubik,sans-serif" font-size="15" font-weight="700" fill="#8f1d2c">Linear output layer (LM head)</text>
+
+  <!-- Arrow Final RMSNorm -> LM head -->
+  <line x1="284" y1="116" x2="284" y2="101" stroke="#1e293b" stroke-width="2" marker-end="url(#mm-arr)"/>
+
+  <!-- Final RMSNorm -->
+  <rect x="196" y="116" width="176" height="30" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>
+  <text x="284" y="136" text-anchor="middle" font-size="13" font-weight="500" fill="#1e293b">Final RMSNorm</text>
+
+  <!-- 80x Transformer Block (Raschka coral/rose block) -->
+  <rect x="148" y="162" width="272" height="220" rx="20" fill="#f7d9dc" stroke="#1e293b" stroke-width="1.8"/>
+  <text x="96" y="274" text-anchor="end" font-family="Rubik,sans-serif" font-size="20" font-weight="700" fill="#d64550">80 ×</text>
+  <text x="96" y="293" text-anchor="end" font-size="11" fill="#6b7280">7:1 hybrid</text>
+
+  <!-- Arrow block top -> Final RMSNorm -->
+  <line x1="284" y1="182" x2="284" y2="151" stroke="#1e293b" stroke-width="2" marker-end="url(#mm-arr)"/>
+
+  <!-- Upper Residual (+) -->
+  <circle cx="284" cy="184" r="10" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>
+  <text x="284" y="189" text-anchor="middle" font-size="15" font-weight="700" fill="#1e293b">+</text>
+
+  <!-- MoE block -->
+  <line x1="284" y1="210" x2="284" y2="198" stroke="#1e293b" stroke-width="1.8" marker-end="url(#mm-arr)"/>
+  <rect x="188" y="210" width="192" height="30" rx="8" fill="#e2e8f0" stroke="#1e293b" stroke-width="1.6"/>
+  <text x="284" y="230" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1e293b">MoE (32 experts, top-2)</text>
+
+  <!-- RMSNorm 2 -->
+  <line x1="284" y1="254" x2="284" y2="244" stroke="#1e293b" stroke-width="1.8" marker-end="url(#mm-arr)"/>
+  <rect x="214" y="254" width="140" height="24" rx="7" fill="#ffffff" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="284" y="270" text-anchor="middle" font-size="11.5" fill="#1e293b">RMSNorm 2</text>
+
+  <!-- Upper skip connection -->
+  <path d="M 284 287 L 398 287 L 398 184 L 298 184" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#mm-arr)"/>
+
+  <!-- Lower Residual (+) -->
+  <line x1="284" y1="289" x2="284" y2="282" stroke="#1e293b" stroke-width="1.8"/>
+  <circle cx="284" cy="293" r="10" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>
+  <text x="284" y="298" text-anchor="middle" font-size="15" font-weight="700" fill="#1e293b">+</text>
+
+  <!-- Attention block -->
+  <line x1="284" y1="315" x2="284" y2="307" stroke="#1e293b" stroke-width="1.8" marker-end="url(#mm-arr)"/>
+  <rect x="176" y="315" width="216" height="28" rx="8" fill="#475569" stroke="#1e293b" stroke-width="1.6"/>
+  <text x="284" y="333" text-anchor="middle" font-size="12" font-weight="600" fill="#ffffff">Lightning / Softmax Attention</text>
+
+  <!-- RMSNorm 1 -->
+  <line x1="284" y1="354" x2="284" y2="347" stroke="#1e293b" stroke-width="1.8" marker-end="url(#mm-arr)"/>
+  <rect x="214" y="354" width="140" height="20" rx="6" fill="#ffffff" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="284" y="368" text-anchor="middle" font-size="11" fill="#1e293b">RMSNorm 1</text>
+
+  <!-- Lower skip connection -->
+  <path d="M 284 389 L 398 389 L 398 293 L 298 293" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#mm-arr)"/>
+
+  <!-- Token embedding -->
+  <line x1="284" y1="396" x2="284" y2="378" stroke="#1e293b" stroke-width="2" marker-end="url(#mm-arr)"/>
+  <rect x="184" y="396" width="200" height="32" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>
+  <text x="284" y="417" text-anchor="middle" font-size="13" font-weight="500" fill="#1e293b">Token embedding layer</text>
+
+  <!-- Input tokens -->
+  <line x1="284" y1="464" x2="284" y2="433" stroke="#1e293b" stroke-width="2" marker-end="url(#mm-arr)"/>
+  <rect x="214" y="464" width="140" height="28" rx="7" fill="#ffffff" stroke="#1e293b" stroke-width="1.6"/>
+  <text x="284" y="482" text-anchor="middle" font-size="12.5" fill="#1e293b">Tokenized text</text>
+
+  <!-- Pointer arrow from callout to LM head (flush at source, slight gap at target) -->
+  <line x1="530" y1="76" x2="413" y2="76" stroke="#e8676a" stroke-width="3" marker-end="url(#mm-arr-coral)"/>
+
+  <!-- Minimal callout card -->
+  <rect x="530" y="36" width="430" height="186" rx="14" fill="#ffffff" stroke="#e8676a" stroke-width="2"/>
+  <text x="556" y="72" font-family="Rubik,sans-serif" font-size="22" font-weight="700" fill="#8f1d2c">LM head: BF16 → FP32</text>
+  <text x="556" y="104" font-size="14.5" fill="#1e293b">Large activation magnitudes before the</text>
+  <text x="556" y="125" font-size="14.5" fill="#1e293b">200K-vocab projection amplified BF16</text>
+  <text x="556" y="146" font-size="14.5" fill="#1e293b">rounding differences across engines.</text>
+
+  <!-- Compact metric pills inside card -->
+  <rect x="556" y="166" width="198" height="32" rx="16" fill="#fde8e8" stroke="#e8676a" stroke-width="1.5"/>
+  <text x="655" y="187" text-anchor="middle" font-family="Rubik,sans-serif" font-size="13.5" font-weight="700" fill="#8f1d2c">Corr: 0.987 → 0.997</text>
+
+  <rect x="766" y="166" width="168" height="32" rx="16" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="850" y="187" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">1 layer / 80 total</text>
+
+  <!-- Subtle note pointing to untouched backbone -->
+  <line x1="530" y1="286" x2="430" y2="286" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5,4"/>
+  <text x="546" y="280" font-size="14" font-weight="600" fill="#475569">80 transformer layers stay BF16</text>
+  <text x="546" y="302" font-size="13" fill="#64748b">Cheap fix — but small mismatch still remains.</text>
+</svg>
+</div>
+
+---
+
 ## What async training actually estimates
 
 The gradient we want samples from the learner:
@@ -643,8 +1514,6 @@ $$\nabla_\theta J(\theta) = \mathbb{E}_{a \sim p_\theta}\left[ A \sum_{t=1}^{T} 
 The gradient we compute samples from the sampler, but differentiates through the learner:
 
 $$\hat{g} = \mathbb{E}_{a \sim q}\left[ A \sum_{t=1}^{T} \nabla_\theta \log p_\theta(a_t \mid x, a_{<t}) \right]$$
-
-<!-- step -->
 
 These differ whenever $q \neq p$, and the gap has two parts: the tokens are drawn from the wrong distribution, and so are the prefixes they follow.
 
@@ -952,21 +1821,23 @@ $$(e_{a_t} - p) - (q - p) = e_{a_t} - q$$
 
 <div class="mdp-table">
 
-| Method | Expected logit gradient | What it does |
-|---|---|---|
-| Raw off-policy PG | $\mathbb{E}_q[A\,(e_{a_t} - p)]$ | Drift toward $q$ |
-| Score centering ($-\bar{\boldsymbol{\xi}}$) | $\mathbb{E}_q[A\,(e_{a_t} - q)]$ | **Valid** (zero drift); sampler's score via learner's Jacobian $(\partial_\theta z)^\top$ |
-| Naive SC + IS ($\times\, p/q$ after SC) | $\mathbb{E}_p[A\,(e_{a_t} - q)]$ | **Mismatch:** centered for $q$, reweighted to $p$ — drift returns, flipped sign |
-| On-policy target | $\mathbb{E}_p[A\,(e_{a_t} - p)]$ | Unbiased & valid for $p$ |
+| Method | Expected logit gradient | Constant reward ($A = 1$) | What it does |
+|---|---|---|---|
+| Raw off-policy PG | $\mathbb{E}_q[A\,(e_{a_t} - p)]$ | $q - p \neq 0$ | Drift toward $q$ |
+| Score centering ($-\bar{\boldsymbol{\xi}}$) | $\mathbb{E}_q[A\,(e_{a_t} - q)]$ | $\mathbf{0}$ | **Valid**; sampler's score via $(\partial_\theta z)^\top$ |
+| Naive SC + IS ($\times\, p/q$ after SC) | $\mathbb{E}_p[A\,(e_{a_t} - q)]$ | $p - q \neq 0$ | **Mismatch:** drift returns, flipped sign |
+| On-policy target | $\mathbb{E}_p[A\,(e_{a_t} - p)]$ | $\mathbf{0}$ | Unbiased & valid for $p$ |
 
 </div>
 
-- **Valid, not unbiased [@dai2026score; @wang2026score]:** SC cancels drift by switching the logit-space target from the learner $p$ to the **sampler** $q$.
+- **Valid, not unbiased [@dai2026score; @wang2026score]:** A constant reward ($A = 1$) carries no learning signal, so a **valid** update must have zero expected gradient. SC restores validity by switching the logit-space target from the learner $p$ to the **sampler** $q$.
 - **Composing with IS requires ordering:** weight *first*, then center under the weighted measure ($\omega_{a_t} \boldsymbol{\xi}_{a_t} - \mathbb{E}_q[\omega_v \boldsymbol{\xi}_v]$) — zero drift for any $\omega$, still biased vs. $p$ whenever $\omega \neq p/q$ (e.g., clipped TIS).
 
 ---
 
-<!-- class: fig-below -->
+<!-- columns: 40/60 -->
+<!-- valign: center -->
+<!-- class: fig-right -->
 ## Sampler Replay: Train the sampler, not the trainer
 
 <!-- cite-right: aghajohari2026sampler -->
@@ -979,9 +1850,11 @@ $$(e_{a_t} - p) - (q - p) = e_{a_t} - q$$
 
 </div>
 
+|||
+
 <div class="fig">
 <img src="assets/sampler-replay-fig1.png" alt="Sampler Replay architecture replaying hidden states and logits from sampler to trainer via straight-through estimators, plus Qwen3-4B Sokoban and DAPO validation curves showing Sampler Replay + ATW outperforming SC and SC + TIS">
-<p class="fig-caption">Sampler Replay architecture (left) and quantized RLVR benchmarks (right) — SC + TIS trails SC in both (<a href="https://arxiv.org/abs/2611.41862">arXiv:2611.41862</a>).</p>
+<p class="fig-caption">Sampler Replay architecture and quantized RLVR benchmarks (<a href="https://arxiv.org/abs/2611.41862">arXiv:2611.41862</a>).</p>
 </div>
 
 ---
