@@ -289,3 +289,39 @@
   height: auto;
   font-family: var(--colloquium-font-body);
 }
+/* Subtle neutral info card + two-column layout for StableReinforce slide */
+.tinker-layout {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 24px;
+  align-items: center;
+  margin: 0.45em 0 0.55em;
+}
+.tinker-layout img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+.tinker-tldr {
+  background: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 16px 18px;
+  font-size: 0.74em;
+  line-height: 1.45;
+  color: #1e293b;
+}
+.tinker-tldr-title {
+  font-family: var(--colloquium-font-heading);
+  font-weight: 700;
+  font-size: 1.05em;
+  color: #16213e;
+  margin: 0 0 0.45em;
+}
+.tinker-tldr p {
+  margin: 0 0 0.45em;
+}
+.tinker-tldr p:last-child {
+  margin-bottom: 0;
+}

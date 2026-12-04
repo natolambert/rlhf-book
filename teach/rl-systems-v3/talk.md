@@ -1381,6 +1381,16 @@ $$
 
 ---
 
+## Train-Inference-Mismatch (TIM) can collapse training
+
+<!-- cite-right: marek2026score -->
+
+<!-- img-align: center -->
+
+![Qwen3-30B-A3B-Base trained with RL on math, with the sampler quantized more and more heavily from left to right. W/A is weights and activations; KV is the KV cache. With an FP8 sampler, plain policy gradient (PG) trains stably. With an FP4 KV cache, PG collapses within 200 steps. With INT8 weights and an INT4 KV cache, score centering (SC) reaches 30% accuracy, TIS 12%, and every other method ends below 5%.](assets/score-centering-30b-quantization.png)
+
+---
+
 ## Visualizing the mismatch
 
 <!-- cite-right: minimax2025minimax_m1 -->
@@ -1521,17 +1531,51 @@ These differ whenever $q \neq p$, and the gap has two parts: the tokens are draw
 
 ## The classical fix: Importance sampling
 
-Reweighting by the sequence ratio recovers the gradient exactly [@marek2026score]:
+When you want an expectation under $p$ but only have samples from $q$, multiply each sample by $p/q$:
 
-$$\nabla_\theta J(\theta) = \mathbb{E}_{a \sim q}\left[ w(a) \, A \sum_{t=1}^{T} \boldsymbol{\xi}_{a_t} \right], \qquad w(a) = \frac{p_\theta(a \mid x)}{q(a \mid x)}$$
+$$\mathbb{E}_{a \sim p}[f(a)] = \sum_a p(a)\,f(a) = \sum_a q(a)\,\frac{p(a)}{q(a)}\,f(a) = \mathbb{E}_{a \sim q}\!\left[\frac{p(a)}{q(a)}\,f(a)\right]$$
+
+Up-weight completions $p$ prefers ($p > q$) and down-weight ones $q$ over-sampled ($p < q$) — the same ratio behind PPO/GRPO's $\pi_\theta/\pi_{\text{old}}$ (needs $q > 0$ wherever $p > 0$).
 
 <!-- step -->
 
-But $w$ can take very large values on rare tokens, which inflates the variance of the gradient.
+For policy gradients, the sequence ratio recovers $\nabla_\theta J(\theta)$ **in expectation** [@marek2026score]:
 
-Truncated importance sampling [@ionides2008truncated] caps the per-token ratio at a constant $C$, trading a small bias for bounded variance in the policy gradient:
+$$\begin{aligned}
+\nabla_\theta J(\theta) &= \mathbb{E}_{a \sim q}\left[ w(a) \, A \sum_{t=1}^{T} \nabla_\theta \log p_\theta(a_t \mid x, a_{<t}) \right] \\
+w(a) &= \frac{p_\theta(a \mid x)}{q(a \mid x)} = \prod_{t=1}^{T} \frac{p_\theta(a_t \mid x, a_{<t})}{q(a_t \mid x, a_{<t})}
+\end{aligned}$$
 
-$$w_t = \frac{p(a_t \mid x, a_{<t})}{q(a_t \mid x, a_{<t})}, \qquad \tilde{w}_t = \min(w_t, C)$$
+---
+
+## Why exact importance sampling breaks on LLMs
+
+Exact in expectation does **not** mean usable on a finite batch:
+
+- **IS adds variance whenever $q \neq p$:** weights average to $1$, so any mismatch pushes most weights below $1$ and rare ones far above $1$, shrinking the effective batch size.
+- **Variance explodes exponentially with sequence length $T$:** multiplying $T$ token ratios compounds even tiny per-token mismatch variance $\sigma^2$:
+
+$$\mathbb{E}_q[w(a)^2] \approx (1 + \sigma^2)^T \qquad (\sigma^2 = 0.005 \;\Rightarrow\; 1.65\text{ at }T=100,\;\; 4.6 \times 10^8\text{ at }T=4{,}000)$$
+
+Because $\mathbb{E}_q[\log w(a)] = -D_{\text{KL}}(q \,\|\, p) \propto -T$, most completions collapse to $w(a) \approx 0$ (wasted compute), while rare upper-tail outliers spike the gradient step.
+
+---
+
+## In practice: Per-token truncated importance sampling (TIS)
+
+To bound variance on long completions, a common 2025 fix is **per-token TIS** [@ionides2008truncated]:
+
+1. **Drop the sequence product** — reweight each token by its IS ratio $w_t$ (or, like **GSPO**, clip $w(a)^{1/T}$).
+2. **Cap the ratio at $C$** — stop rare tokens ($q \ll p$) from blowing up the gradient:
+
+$$w_t = \frac{p_\theta(a_t \mid x, a_{<t})}{q(a_t \mid x, a_{<t})}, \qquad \tilde{w}_t = \min(w_t, C)$$
+
+<!-- step -->
+
+**Why TIS alone still isn't enough:**
+
+- Switching $w(a) \to w_t$ ignores how likely the **earlier generated tokens** $a_{<t}$ are under $p_\theta$ — you still update $p_\theta$ on reasoning paths chosen by $q$.
+- Clipping creates a **variance vs. bias tradeoff**: low $C$ (e.g., $C = 2$) stabilizes training, but under-weighting tokens where $p > Cq$ leaves systematic bias — and training can still collapse when mismatch is large.
 
 ---
 
@@ -1574,16 +1618,23 @@ In mixture-of-experts (MoE) models, the trainer's router can pick different expe
 
 ---
 
-## Train-Inference-Mismatch (TIM) can collapse training
+## What we still haven't solved
 
-<!-- cite-right: marek2026score -->
+Every fix so far shrinks the mismatch or clips around it — none removes it completely:
 
-<!-- img-align: center -->
+- **Systems fixes** (FP32 LM head, routing replay, matched kernels): reduce numerical gap, but can't eliminate async staleness, quantization, or engine differences.
+- **Importance sampling** (TIS, MIS, GSPO): keeps variance bounded only by clipping or dropping ratios, leaving bias that can still collapse training when $q$ and $p$ diverge.
 
-![Qwen3-30B-A3B-Base trained with RL on math, with the sampler quantized more and more heavily from left to right. W/A is weights and activations; KV is the KV cache. With an FP8 sampler, plain policy gradient (PG) trains stably. With an FP4 KV cache, PG collapses within 200 steps. With INT8 weights and an INT4 KV cache, score centering (SC) reaches 30% accuracy, TIS 12%, and every other method ends below 5%.](assets/score-centering-30b-quantization.png)
+**A different question:** instead of only shrinking or reweighting the mismatch, look directly at *what $q \neq p$ does to the policy gradient* — and cancel the harmful piece out.
+
 
 ---
 
+<!-- valign: center -->
+## Why I like this example
+It revisits a lot of the core RL and policy-gradient math used in foundational RL coursework, but in the modern assumption of asynchronous RL (mismatched training and inference frameworks).
+
+---
 
 ## Recall: The policy gradient is a sum of scores
 
@@ -1780,8 +1831,8 @@ $$\ell_t = -A \Big( \log p_{a_t} - \sum_{v \in \mathcal{V}} q_v \log p_v \Big)$$
 
 - **Score centering** removes the drift, the pull toward the sampler that carries no learning signal.
 - It does not make training on-policy: the signal is still $\text{Cov}_q(A, \boldsymbol{\xi}_{a_t})$, measured under the sampler, not the learner.
-- **Importance sampling** (e.g., TIS) reweights samples toward the learner, but clipping the ratios lets some drift back in.
-- They fix different problems and are composable. The score-centering paper recommends using both!
+- **Importance sampling** (e.g., TIS) shifts the signal back toward the learner, but clipping introduces its **own** residual drift ($\mathbb{E}_q[\tilde{w}_t \boldsymbol{\xi}_{a_t}] \neq \mathbf{0}$, from clipped tokens where $p > Cq$ — a different vector than plain PG's $\bar{\boldsymbol{\xi}}$).
+- They fix different problems and are composable, **provided you weight first and center the weighted score** ($\tilde{w}_t \boldsymbol{\xi}_{a_t} - \mathbb{E}_q[\tilde{w}_v \boldsymbol{\xi}_v]$) rather than naively stacking vanilla SC + TIS.
 
 ---
 
@@ -1824,14 +1875,14 @@ $$(e_{a_t} - p) - (q - p) = e_{a_t} - q$$
 | Method | Expected logit gradient | Constant reward ($A = 1$) | What it does |
 |---|---|---|---|
 | Raw off-policy PG | $\mathbb{E}_q[A\,(e_{a_t} - p)]$ | $q - p \neq 0$ | Drift toward $q$ |
-| Score centering ($-\bar{\boldsymbol{\xi}}$) | $\mathbb{E}_q[A\,(e_{a_t} - q)]$ | $\mathbf{0}$ | **Valid**; sampler's score via $(\partial_\theta z)^\top$ |
+| Score centering ($-\bar{\boldsymbol{\xi}}$) | $\mathbb{E}_q[A\,(e_{a_t} - q)]$ | $\mathbf{0}$ | **Valid** (zero drift); targets sampler $q$ |
 | Naive SC + IS ($\times\, p/q$ after SC) | $\mathbb{E}_p[A\,(e_{a_t} - q)]$ | $p - q \neq 0$ | **Mismatch:** drift returns, flipped sign |
 | On-policy target | $\mathbb{E}_p[A\,(e_{a_t} - p)]$ | $\mathbf{0}$ | Unbiased & valid for $p$ |
 
 </div>
 
-- **Valid, not unbiased [@dai2026score; @wang2026score]:** A constant reward ($A = 1$) carries no learning signal, so a **valid** update must have zero expected gradient. SC restores validity by switching the logit-space target from the learner $p$ to the **sampler** $q$.
-- **Composing with IS requires ordering:** weight *first*, then center under the weighted measure ($\omega_{a_t} \boldsymbol{\xi}_{a_t} - \mathbb{E}_q[\omega_v \boldsymbol{\xi}_v]$) — zero drift for any $\omega$, still biased vs. $p$ whenever $\omega \neq p/q$ (e.g., clipped TIS).
+- **Valid, not unbiased [@dai2026score; @wang2026score]:** A constant reward ($A = 1$) carries no learning signal, so a **valid** update must average to $\mathbf{0}$. SC restores this by swapping $p \to q$ in the logit gradient.
+- **Order matters when combining SC + IS:** applying IS *after* SC brings drift back (row 3). Weight *first*, then subtract that weighted average ($\omega_{a_t} \boldsymbol{\xi}_{a_t} - \mathbb{E}_q[\omega_v \boldsymbol{\xi}_v]$).
 
 ---
 
@@ -1844,9 +1895,9 @@ $$(e_{a_t} - p) - (q - p) = e_{a_t} - q$$
 
 <div class="col-text-sm">
 
-- **Reframing:** We deploy the **sampler** $q$ at test time — treat the learner $p_\theta$ as a surrogate to approximate the sampler's gradient.
-- **Unifying theorem:** Full-vocab **SC = replaying sampler logits** via STE ($\tilde{z} = z_p + \text{sg}(z_q - z_p)$); **Sampler Replay** generalizes SC and R3 by replaying **hidden states** at every layer ($\tilde{h}_i = h_i^p + \text{sg}(h_i^q - h_i^p)$).
-- **Activation Trust Weighting (ATW):** Replaces TIS (which can conflict with SC/Replay) by down-weighting tokens with large layerwise hidden-state cosine distance.
+- **Reframing:** We deploy the **sampler** $q$ at test time — use the learner $p_\theta$ as a surrogate to differentiate through the sampler.
+- **Unifying idea:** Full-vocab **SC equals replaying the sampler's logits** on the forward pass (straight-through). **Sampler Replay** extends this to **hidden states** at every layer, generalizing both SC and routing replay.
+- **Activation Trust Weighting (ATW):** Replaces TIS (which can conflict with SC/Replay) by down-weighting tokens whose sampler and learner hidden states diverge.
 
 </div>
 
@@ -1868,6 +1919,32 @@ $$(e_{a_t} - p) - (q - p) = e_{a_t} - q$$
 ## StableReinforce and score-centering in industry
 
 Many labs are supposedly using [**StableReinforce**](https://tinker-docs.thinkingmachines.ai/tinker/losses/stable-reinforce/) (or something like it), the loss Tinker added, rather than GRPO.
+
+<div class="tinker-layout">
+<img src="assets/tinker-stablereinforce-docs.png" alt="Tinker Documentation announcement for StableReinforce describing its stability under off-policy async RL and low-precision numerics using record_stability_info=True">
+<div class="tinker-tldr">
+<div class="tinker-tldr-title">TL;DR: What is Tinker?</div>
+<p>A hosted post-training API built by <strong>Thinking Machines</strong> (<code>sample</code>, <code>forward_backward</code>, <code>optim_step</code>).</p>
+<p>Runs distributed RL and SFT via <strong>LoRA</strong> adapters on open-weight models — you write the training loop in Python, choose loss functions like <code>stable_reinforce</code>, and download adapter weights.</p>
+</div>
+</div>
+
+Can we find out if StableReinforce is using score-centering?
+
+---
+
+## Quick primer: LoRA in Tinker (and why rank-1 reads out logits)
+
+- **LoRA** freezes each base weight matrix $W_0$ and trains a small low-rank update $W' = W_0 + B A$ ($B \in \mathbb{R}^{d_{\text{out}} \times r}$, $A \in \mathbb{R}^{r \times d_{\text{in}}}$).
+- **Why Tinker uses LoRA:** Thinking Machines can multiplex many RL runs on one shared base model — and you can take a single step and download the tiny adapter weights.
+
+<!-- step -->
+
+- **The rank-1 ($r = 1$) trick on the LM head:** logits are $z = (W_0 + b\,a^\top)\,h$, where $b \in \mathbb{R}^{|\mathcal{V}|}$ and $a^\top h$ is a single scalar. By the chain rule:
+
+$$\nabla_b \mathcal{L} = (a^\top h)\,\nabla_z \mathcal{L}$$
+
+Downloading $b$ after one step literally hands you the **logit gradient** vector across the entire vocabulary (up to one scalar factor).
 
 ---
 
@@ -1942,6 +2019,9 @@ Implementing REINFORCE + 8-sample score centering as a custom Tinker loss matche
 
 ---
 
+<!-- columns: 42/58 -->
+<!-- valign: center -->
+<!-- class: fig-right -->
 ## Score centering in a recent model
 
 <!-- footnote-right: [Ricursive Intelligence](https://www.ricursive.com/ripple) -->
@@ -1949,6 +2029,10 @@ Implementing REINFORCE + 8-sample score centering as a custom Tinker loss matche
 Ripple-65B Preview, a 65B open-weight model from Ricursive (built on a lot of Olmo 3 infra!), names score centering in its post-training:
 
 > "Our mixed RL recipe uses truncated importance sampling, score centering, and linear length penalty with high-quality long-horizon synthetic environments."
+
+|||
+
+![Ripple-65B Preview reaching 80.5% Pass@1 on Terminal-Bench 2.1 in 1.4M RL rollouts using TIS + score centering.](assets/ripple-65b-rl-curve.png)
 
 ---
 
@@ -1966,45 +2050,6 @@ RL on language models has shifted remarkably little from some of the earliest de
 Even since DeepSeek R1 / GRPO, algorithmic innovation is very minimal.
 
 RL in industry is often more brute force than clever/insightful.
-
-
----
-
-<!-- columns: 46/54 -->
-<!-- class: fig-right -->
-
-## Two thoughts I spend a lot of time with
-
-1. **Scale: Frontier, complete post-training is rapidly becoming less accessible due to resource requirements**, similar to how pretraining looked at the beginning of 2023. This is solvable, but takes a lot of funding and commitment.
-2. **Lack of coverage: The (open) post-training literature has a lot of empty space** in key ideas which will be relevant in 5+ years. It has been like this for years. It gives an exciting opportunity.
-
-|||
-
-<div class="fig">
-<img src="assets/o1-compute-scaling.png" alt="OpenAI o1 AIME accuracy rising with train-time compute (left) and with test-time compute (right)">
-<p class="fig-caption">o1 AIME accuracy vs. train-time and test-time compute (<a href="https://openai.com/index/learning-to-reason-with-llms/">OpenAI, Sep. 2024</a>)</p>
-</div>
-
----
-
-## Major open problems in post-training
-
-- **Harness specialization and design** -- How do we design environments for context management that enable new paradigms of using LLMs?
-- **Character training** -- How do we create the personality of models and how does this impact safety, trust, and diffusion of LLMs?
-- **Open-source RL environments** -- How do we create scalable, open data methods?
-- **Reasoning efficiency in RL** -- How do we control and manipulate the reasoning efficiency of LLMs?
-- **Scaling laws for RL** -- How do we design principled experimentation methodology for large-scale post-training?
-- **Multi-agent scaling laws** -- What are the main axes of inquiry into multi-LLM systems and collaborations?
-
----
-
-## At **Trillium Labs** we aim to solve the open post-training problems and help the scientific community transition to the new era of AI research
-
-The goals we have in building new research infrastructure & recipes: 
-- Establish an area of study (e.g. empirical character training in RL)
-- Establish the language used to understand something (e.g. RLVR with Tülu 3)
-- Build datasets, or models, that are re-used (e.g. enable AI safety non-profits)
-- Change how people think about a problem facing LLMs (likely the hardest)
 
 ---
 
@@ -2024,347 +2069,3 @@ nathan@natolambert.com
 |||
 
 ![](assets/post-training-course-thumbnails.jpeg)
-
----
-
-
-<!-- after: references -->
-<!-- layout: section-break -->
-
-## Extra slides
-
----
-
-
-<!-- after: references -->
-## Agentic RL complicates the MDP
-
-<div class="mdp-table">
-
-| MDP concept | RLVR | Agentic RL |
-|-------------|------|------------|
-| State $s_t$ | Prompt + tokens so far | Context (prompt + tokens + tool outputs), plus hidden environment state (files, services, other users) |
-| Action $a_t$ | Next token | Next token (many are tool calls) |
-| Transition | Deterministic-ish: append token | More stochastic: the environment runs the call and appends its output |
-| Episode | One prompt → completion | Many turns; [Inkling 2 Small](https://thinkingmachines.ai/news/inkling-2-small)'s p99 rollout takes 4 hours |
-| Terminal reward | Verifier on the final answer | Tests on the final state of the environment |
-| Loss | Every completion token | Tool-output tokens are masked: the model must not learn to predict the environment |
-
-</div>
-
-Math/code simply verifiable RL needed prompts and answer checkers. Agentic RL needs **environments**: containers, real file systems, services, verification tests [@ivison2026tmax].
-
----
-
-
-<!-- after: references -->
-## Computing log-probabilities (expanded)
-
-The fundamental building block: per-token log-probabilities from the policy. 
-
-```python
-# Forward pass through the model
-logits = model(input_ids).logits              # (B, L, vocab_size)
-
-# Autoregressive shift: logit at position t predicts token at t+1
-logits = logits[:, :-1, :]                    # (B, L-1, vocab_size)
-labels = input_ids[:, 1:]                     # (B, L-1)
-completion_mask = completion_mask[:, 1:]       # (B, L-1)
-
-# Per-token log-probs
-log_probs = logits.log_softmax(dim=-1)        # (B, L-1, vocab_size)
-token_log_probs = log_probs.gather(dim=-1, index=labels.unsqueeze(-1)).squeeze(-1) # (B, L-1)
-
-# Per-sequence log-prob: sum over completion tokens
-seq_log_probs = (token_log_probs * completion_mask).sum(dim=-1)  # (B,)
-```
-
-Everything in log-space to avoid numerical underflow from multiplying many small probabilities.
-
----
-
-
-<!-- after: references -->
-## How the system maps onto Ray
-
-Several open-source trainers (Open Instruct, verl, OpenRLHF, SkyRL, slime, ROLL) share a common layout on [Ray](https://docs.ray.io). The details vary:
-
-<div class="mdp-table">
-
-| Piece | How it is built |
-|---|---|
-| **Learner** | One Ray actor (a long-lived remote process) per training GPU. FSDP, DeepSpeed, or Megatron runs inside. |
-| **Sampler** | One Ray actor per inference engine (vLLM or SGLang). |
-| **Placement** | Placement groups pin each actor to its GPUs. |
-| **Controller** | One Python loop drives training. In async mode, generation runs in its own loop. |
-| **Data** | Varies: Ray queues, the object store, a key-value store, or HTTP to the engine. |
-| **Weights** | Usually not through Ray: broadcast from learner to engine over NCCL. |
-| **Staleness** | Varies: queue size, dropping rollouts more than $N$ steps old, or no hard bound. |
-
-</div>
-
-Ray is not required: PipelineRL and prime-rl use plain processes that talk over HTTP, files, or ZMQ.
-
----
-
-
-<!-- after: references -->
-## GRPO vs. RLOO
-
-The group advantages are nearly the same. GRPO normalizes each reward by the group mean and standard deviation:
-
-$$A_i^{\text{GRPO}} = \frac{r_i - \text{mean}(r_1, \dots, r_G)}{\text{std}(r_1, \dots, r_G)}$$
-
-REINFORCE with a group baseline is usually RLOO, which leaves each sample out of its own baseline:
-
-$$A_i^{\text{RLOO}} = r_i - \frac{1}{G-1} \sum_{j \neq i} r_j = \frac{G}{G-1} \big( r_i - \text{mean}(r_1, \dots, r_G) \big)$$
-
-Without the std, the two differ only by a constant scale. The bigger difference is the loss: GRPO usually wraps the advantage in PPO's clipped ratio, while REINFORCE uses the plain log-prob loss.
-
----
-
-
-<!-- after: references -->
-## More clues in Stable Reinforce
-
-<!-- footnote-right: [Tinker docs](https://tinker-docs.thinkingmachines.ai/tinker/losses/stable-reinforce/) -->
-
-Tinker's docs describe the behavior, but not the main loss:
-
-> "In our internal post-training, this loss function has led to extremely stable training, even under highly off-policy async RL and low precision numerics."
-
-They do reveal a clue: sampling must record extra information, through `record_stability_info=True`.
-
-Frontier losses are rarely published, so public ideas are rarely confirmed. Here, Martin Marek, the score centering paper's first author, tried to recover the loss from its gradients alone.
-
----
-
-<!-- after: references -->
-## Why the rank-1 LoRA trick reads out the logit gradient
-
-<!-- footnote-right: [Marek's thread](https://x.com/mrtnm/status/2114145574987702525) -->
-
-With hidden state $h \in \mathbb{R}^d$ and unembedding $W \in \mathbb{R}^{|\mathcal{V}| \times d}$, the logits are $z = W h$. A rank-1 LoRA adds $B A$, with $A \in \mathbb{R}^{1 \times d}$ and $B \in \mathbb{R}^{|\mathcal{V}| \times 1}$:
-
-$$z = (W + B A) \, h = W h + B \, (A h)$$
-
-$A h$ is a single number, so write $c = A h$. The adapter adds $c$ times the vector $B$ to the logits:
-
-$$z = W h + c \, B$$
-
-By the chain rule, with $g = \partial L / \partial z$ the gradient on the logits:
-
-$$\frac{\partial L}{\partial B} = \frac{\partial L}{\partial z} \, \frac{\partial z}{\partial B} = c \, g$$
-
-So the gradient on $B$ is the logit gradient, scaled by $c$. LoRA starts at $B = 0$, so the forward pass is unchanged. With Adam's $\epsilon = 10{,}000$, $\Delta B \approx -\text{lr} \cdot c \, g / \epsilon$, so the change in $B$ after one step shows $g$.
-
----
-
-<!-- after: references -->
-## Measuring the mismatch at one token
-
-The ratio between the two systems for a sampled token, and its log:
-
-$$w_t = \frac{p(a_t \mid x, a_{<t})}{q(a_t \mid x, a_{<t})}, \qquad \delta_t = \log w_t = \log p(a_t \mid x, a_{<t}) - \log q(a_t \mid x, a_{<t})$$
-
-Tokens are sampled from $q$, so take the expectation under $q$:
-
-$$\mathbb{E}_{a_t \sim q}[\delta_t] = \sum_{v \in \mathcal{V}} q_v \left( \log p_v - \log q_v \right)$$
-
-Flip the sign to recognize the KL divergence:
-
-$$\mathbb{E}_{a_t \sim q}[\delta_t] = -\sum_{v \in \mathcal{V}} q_v \log \frac{q_v}{p_v} = -\text{KL}(q_t \,\Vert\, p_t)$$
-
-If the systems agree, every $\delta_t$ is zero. Otherwise, log-ratios are negative on average.
-
----
-
-
-<!-- after: references -->
-## Mismatch adds up over a completion
-
-The ratio for a whole completion is the product of the token ratios:
-
-$$w(a) = \frac{p_\theta(a \mid x)}{q(a \mid x)} = \prod_{t=1}^{T} w_t, \qquad \log w(a) = \sum_{t=1}^{T} \delta_t$$
-
-Take the expectation under $q$, and apply the previous slide at each position:
-
-$$\mathbb{E}_{a \sim q}[\log w(a)] = \sum_{t=1}^{T} \mathbb{E}_{a_{<t} \sim q}\big[ \mathbb{E}_{a_t \sim q}[\delta_t] \big] = -\sum_{t=1}^{T} \mathbb{E}_{a_{<t} \sim q}\big[ \text{KL}(q_t \,\Vert\, p_t) \big]$$
-
-This sum is the KL between the two sequence distributions, $\text{KL}\big(q(a \mid x) \,\Vert\, p_\theta(a \mid x)\big)$, so it grows with length.
-
-For illustration, a small per-token KL of $0.001$ over $10{,}000$ tokens gives a sequence KL of $10$ nats. A typical weight is then near $e^{-10} \approx 5 \times 10^{-5}$.
-
----
-
-<!-- after: references -->
-## What is the score?
-
-In statistics, the [**score**](https://en.wikipedia.org/wiki/Informant_function) is the gradient of the log-likelihood with respect to the parameters. For one token $v$ at one position:
-
-$$\boldsymbol{\xi}_v = \nabla_\theta \log p_\theta(v \mid x, a_{<t})$$
-
-- It is a vector the size of the parameters: the direction that makes token $v$ more likely.
-- The policy gradient is an advantage-weighted sum of the scores of the sampled tokens:
-
-$$\nabla_\theta J(\theta) = \mathbb{E}\left[ A \sum_{t=1}^{T} \boldsymbol{\xi}_{a_t} \right]$$
-
----
-
-
-<!-- after: references -->
-## Why the drift compounds
-
-<!-- cite-right: marek2026score -->
-
-Distilling toward a **fixed** teacher is harmless. It converges to the best fit of that teacher.
-
-In online RL, the teacher moves with the student:
-
-- The sampler is a biased copy of the learner, e.g., quantized or stale.
-- Each step pulls the learner toward the sampler's errors.
-- The new weights are synced back to the sampler, carrying those errors with them.
-- The next sampler is biased again, so the error compounds instead of converging.
-- The bias does not average out with more samples, since $\bar{\boldsymbol{\xi}}$ is fixed at each prefix. It needs a direct correction.
-
----
-
-
-<!-- after: references -->
-## Do group baselines already fix this?
-
-<!-- cite-right: marek2026score -->
-
-Not fully. Group centering makes advantages sum to zero **over the rollouts of a prompt**:
-
-$$\frac{1}{G} \sum_{i=1}^{G} (r_i - \bar{r}) = 0$$
-
-But drift arises **at each prefix**, and $\mathbb{E}_q[A \mid x, a_{<t}]$ is generally not zero there:
-
-- A prefix likely to reach a correct answer has positive expected advantage.
-- A prefix that already contains a mistake has negative expected advantage.
-
-Group centering shrinks drift relative to all-positive rewards, and it was the most stable reward setting in the paper's online experiments. It does not eliminate drift.
-
----
-
-
-<!-- after: references -->
-## From the update to a loss
-
-<!-- cite-right: marek2026score -->
-
-We want a scalar whose gradient is $A \, (\boldsymbol{\xi}_{a_t} - \bar{\boldsymbol{\xi}})$.
-
-The first piece is already a gradient, $\boldsymbol{\xi}_{a_t} = \nabla_\theta \log p_{a_t}$. For the second:
-
-$$\bar{\boldsymbol{\xi}} = \sum_{v \in \mathcal{V}} q_v \, \nabla_\theta \log p_v$$
-
-The sampler's probabilities are logged values, so we mark them as constants with a stop-gradient and pull the gradient out:
-
-$$\bar{\boldsymbol{\xi}} = \nabla_\theta \sum_{v \in \mathcal{V}} \text{sg}[q_v] \log p_v$$
-
-Combine the two pieces, and multiply by $-A$:
-
-$$L = -A \left( \log p_{a_t} - \sum_{v \in \mathcal{V}} \text{sg}[q_v] \log p_v \right), \qquad -\nabla_\theta L = A \, (\boldsymbol{\xi}_{a_t} - \bar{\boldsymbol{\xi}}) = A \, \tilde{\boldsymbol{\xi}}_{a_t}$$
-
----
-
-
-<!-- after: references -->
-## Score centering in code
-
-The correction is one extra term in the REINFORCE loss from earlier:
-
-```python
-# Learner: log-probs over the whole vocabulary, with gradients
-learner_vocab_logprobs = logits.log_softmax(-1)              # (B*G, L, V)
-learner_logprobs = learner_vocab_logprobs.gather(
-    -1, tokens.unsqueeze(-1)).squeeze(-1)                    # (B*G, L)
-
-# Sampler: logged at generation time, so it has no gradient path
-sampler_probs = sampler_vocab_logprobs.exp()                 # (B*G, L, V)
-
-# The gradient of `centering` is the expected score, s-bar
-centering = (sampler_probs * learner_vocab_logprobs).sum(-1) # (B*G, L)
-
-# advantages: (B*G, 1), broadcast to every token
-per_token_loss = -advantages * (learner_logprobs - centering)
-loss = ((per_token_loss * mask).sum(1) / mask.sum(1)).mean()
-```
-
-No ratios, no masks, and no clipping. On-policy, the gradient of `centering` is zero.
-
----
-
-
-<!-- after: references -->
-## The full distribution is too expensive
-
-<!-- cite-right: marek2026score -->
-
-Computing $\bar{\boldsymbol{\xi}}$ exactly needs the sampler's next-token distribution at every position:
-
-- Qwen3's vocabulary has 152K tokens, so one position in fp32 takes about 608KB.
-- A batch of 1024 rollouts with 32K tokens each would take about 20TB.
-
-Instead, log only the sampler's **head** $H$, its $k$ most likely tokens at that position, with $k = 128$. Model the **tail** with the learner, rescaled to carry the sampler's missing mass:
-
-$$
-\hat{q}_v =
-\begin{cases}
-q_v & v \in H \\
-\rho \, p_v & v \notin H
-\end{cases}
-\qquad
-\rho = \frac{1 - \sum_{v \in H} q_v}{1 - \sum_{v \in H} p_v}
-$$
-
----
-
-
-<!-- after: references -->
-## The tail cancels
-
-<!-- cite-right: marek2026score -->
-
-Substitute $\hat{q}$ into the expected score, and split the sum into head and tail:
-
-$$\bar{\boldsymbol{\xi}} \approx \sum_{v} \hat{q}_v \, \boldsymbol{\xi}_v = \sum_{v \in H} q_v \, \boldsymbol{\xi}_v + \rho \sum_{v \notin H} p_v \, \boldsymbol{\xi}_v$$
-
-The zero-mean identity splits the same way, which rewrites the tail in terms of the head:
-
-$$\mathbf{0} = \sum_{v} p_v \, \boldsymbol{\xi}_v = \sum_{v \in H} p_v \, \boldsymbol{\xi}_v + \sum_{v \notin H} p_v \, \boldsymbol{\xi}_v \quad \Rightarrow \quad \sum_{v \notin H} p_v \, \boldsymbol{\xi}_v = -\sum_{v \in H} p_v \, \boldsymbol{\xi}_v$$
-
-Substitute, and collect the terms. Only the $k$ head tokens remain:
-
-$$\bar{\boldsymbol{\xi}} \approx \sum_{v \in H} q_v \, \boldsymbol{\xi}_v - \rho \sum_{v \in H} p_v \, \boldsymbol{\xi}_v = \sum_{v \in H} (q_v - \rho \, p_v) \, \boldsymbol{\xi}_v$$
-
-The paper reports that $k = 128$ and $k = 32$ both perform on par with the full vocabulary, at under 1% wall-clock overhead for $k = 128$.
-
----
-
-
-<!-- after: references -->
-## Top-k score centering in code
-
-<!-- cite-right: marek2026score -->
-
-```python
-# Logged during generation: sampler_topk_logprobs, sampler_topk_ids (B*G, L, k)
-learner_logprobs = learner_vocab_logprobs.gather(-1, tokens[..., None])[..., 0]
-head_logprobs = learner_vocab_logprobs.gather(-1, sampler_topk_ids)  # (B*G, L, k)
-learner_head_probs = head_logprobs.exp()
-sampler_head_probs = sampler_topk_logprobs.exp()
-
-# rho: the ratio of the sampler's tail mass to the learner's tail mass
-sampler_tail = (1 - sampler_head_probs.sum(-1)).clamp_min(1e-6)
-learner_tail = (1 - learner_head_probs.sum(-1)).clamp_min(1e-6)
-rho = sampler_tail / learner_tail                                    # (B*G, L)
-
-# detach() is required: coef contains the learner's own probabilities
-coef = (sampler_head_probs - rho[..., None] * learner_head_probs).detach()
-centering = (coef * head_logprobs).sum(-1)                           # (B*G, L)
-
-per_token_loss = -advantages * (learner_logprobs - centering)
-```
