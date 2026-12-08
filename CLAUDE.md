@@ -100,6 +100,15 @@ To update the footer, edit `book/templates/footer.html`. That's it.
 
 The Citation block (which has a different heading level across pages — h3 on index, h4 on chapters/library) is **not** part of the footer partial and remains inline in each template. Footer asset paths are absolute (`/assets/...`) so they resolve correctly even when 404.html is served as a fallback on an arbitrary URL.
 
+## Analytics Convention
+
+rlhfbook.com uses **Plausible** (`https://plausible.io/js/pa-Rr3_iGtVZcPHhxkdbyDIb.js`), which is client-side JavaScript and must appear in the `<head>` of every standalone HTML page served on the site (static hosting does not propagate `<head>` scripts to nested HTML files):
+
+- **Book & standalone pages:** included inline before `</head>` in `book/templates/html.html`, `book/templates/chapter.html`, `book/templates/library.html`, `book/templates/course.html`, `book/templates/404.html`, and `book/rl-cheatsheet/index.html`.
+- **Teaching slide decks (`teach/*`, `teach/course/*`, `teach/extras/*`):** injected automatically before `</head>` at build time by `teach/scripts/build_deck.py` (after headless Chromium exports `slides.pdf` and `share.png`). Local `colloquium serve` previews stay clean without analytics.
+
+When adding any new standalone HTML page or generator to the site, include the same Plausible snippet in `<head>` so visits are tracked.
+
 ## Slide Conventions (teach/course)
 
 - **Never add `<!-- notes: ... -->` speaker notes to slides** — they get in the
