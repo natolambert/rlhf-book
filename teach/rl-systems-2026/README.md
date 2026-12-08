@@ -8,6 +8,6 @@ Slides are written in Markdown and rendered with [colloquium](https://github.com
 
 ```bash
 uv sync --extra teach
-cd teach/rl-systems-v3
+cd teach/rl-systems-2026
 uv run --extra teach colloquium serve talk.md
 ```
