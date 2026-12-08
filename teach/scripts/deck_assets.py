@@ -66,9 +66,14 @@ def deck_hash(deck_path: Path) -> str:
         h.update(b"\0")
 
     root = _repo_root()
-    pyproject = root / "pyproject.toml"
-    if pyproject.is_file():
-        add_file("pyproject.toml", pyproject)
+    for rel_tool in (
+        "pyproject.toml",
+        "teach/scripts/build_deck.py",
+        "teach/scripts/deck_assets.py",
+    ):
+        tool_path = root / rel_tool
+        if tool_path.is_file():
+            add_file(rel_tool, tool_path)
 
     add_file(deck_path.name, deck_path)
 
