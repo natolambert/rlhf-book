@@ -24,7 +24,7 @@ custom_css: talk.css
 <div class="colloquium-title-meta">
 <p class="colloquium-title-name">Nathan Lambert</p>
 <p>Executive Director, Trillium Labs</p>
-<p>Online Lecture</a></p>
+<p>Online Lecture</p>
 </div>
 ---
 
@@ -200,13 +200,12 @@ RL is mostly an engineering, stability, and throughput problem at the frontier. 
 
 <!-- step -->
 
-[TODO: Gemini update this slide at the end to make sure we match reality]
+What we'll cover:
 
-Some examples we include: 
-
-1. **Policy gradients implementation basics (recap, Lecture 4 of my course).** How LLM log-probs, logits, and a surrogate loss turn REINFORCE into a few lines of PyTorch.
-2. **Asynchronous RL systems.** How RL training is usually done for large LLMs.
-3. **Training-inference mismatch.** A common challenge that many of the latest RL algorithms address.
+1. **Policy gradients in PyTorch (recap, Lecture 4).** Turning LLM log-probs and a surrogate loss into REINFORCE.
+2. **Asynchronous RL systems.** Sync vs. async GPUs, long-tail rollouts, inflight weight updates, and the inference → training handoff.
+3. **Training-inference mismatch (TIM).** Why separate engines disagree, why exact importance sampling breaks on long completions, TIS, and routing replay.
+4. **Score centering & modern off-policy RL.** Deriving score centering, practical approximations (top-$k$ vs. token samples), Sampler Replay, and industry adoption (Tinker's StableReinforce, Ripple-65B).
 
 ---
 
@@ -1362,6 +1361,39 @@ sampler.load_weights(model)
 
 ---
 
+<!-- columns: 46/54 -->
+<!-- valign: center -->
+## Same weights, but different numerics
+
+<!-- footnote-right: [He, Thinking Machines](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/) · [Wang](https://yichuan-w.github.io/asset/talks/rl-reinforce-to-score-centering.html#11) -->
+
+Recall: RL runs on **two engines**: the trainer (TorchTitan / Megatron / FSDP) recomputes $\log p$, while the sampler (vLLM / SGLang) reports $\log q$ (more notation later).
+
+- Even with the **same weights** and the **same tokens**, $\log p$ and $\log q$ still disagree.
+- **Why small errors hurt:** the ratio in the policy-gradient $p/q = \exp(\log p - \log q)$ amplifies log-prob gaps exponentially (a $0.1$ gap is $\sim 10\%$ in $p/q$, half of PPO's $\pm 0.2$ clip), and in MoE models small logit shifts can flip expert routing.
+
+|||
+
+**Why the same weights produce different probs:**
+
+<div class="mismatch-stack">
+<div class="mismatch-card">
+<div class="mismatch-card-head"><span class="mismatch-num">3</span><strong>Separate engines</strong></div>
+<p>Trainer and sampler are different codebases — different parallelism, precision, and paged KV cache.</p>
+</div>
+<div class="mismatch-card">
+<div class="mismatch-card-head"><span class="mismatch-num">2</span><strong>Batch-dependent kernels</strong></div>
+<p>GPU kernels choose reduction order from batch shape (decode batch vs. packed training batch).</p>
+</div>
+<div class="mismatch-card">
+<div class="mismatch-card-head"><span class="mismatch-num">1</span><strong>Non-associative floating point</strong></div>
+<p>Addition depends on order: <code>(a + b) + c ≠ a + (b + c)</code> in BF16 / FP16.</p>
+</div>
+<div class="mismatch-note">Read bottom → top: each layer feeds the next.</div>
+</div>
+
+---
+
 ## Defining the training-inference mismatch
 
 At one position, with prompt $x$ and prefix $a_{<t}$, each system defines a next-token distribution:
@@ -1620,13 +1652,12 @@ In mixture-of-experts (MoE) models, the trainer's router can pick different expe
 
 ## What we still haven't solved
 
-Every fix so far shrinks the mismatch or clips around it — none removes it completely:
+Every fix so far shrinks the mismatch or clips gradients around it — not complete fixes:
 
 - **Systems fixes** (FP32 LM head, routing replay, matched kernels): reduce numerical gap, but can't eliminate async staleness, quantization, or engine differences.
-- **Importance sampling** (TIS, MIS, GSPO): keeps variance bounded only by clipping or dropping ratios, leaving bias that can still collapse training when $q$ and $p$ diverge.
+- **Importance sampling** (TIS, MIS, GSPO): keeps variance bounded only by clipping or dropping ratios, leaving bias that can still collapse training.
 
-**A different question:** instead of only shrinking or reweighting the mismatch, look directly at *what $q \neq p$ does to the policy gradient* — and cancel the harmful piece out.
-
+These aren't directly studying the policy-gradient loss in the async setup, rather patching it.
 
 ---
 
@@ -1690,7 +1721,7 @@ $$\bar{\boldsymbol{\xi}} = \mathbb{E}_{v \sim q}[\boldsymbol{\xi}_v] = \sum_{v \
 
 <div class="shorthand-note">
 
-Shorthand: $q_v = q(v \mid x, a_{\lt t})$ for the sampler and $p_v = p_\theta(v \mid x, a_{\lt t})$ for the learner ($\theta$ dropped for brevity).
+Shorthand: $q_v = q(v \mid x, a_{\lt t})$ (sampler), $p_v = p_\theta(v \mid x, a_{\lt t})$ (learner), and $\boldsymbol{\xi}_v(\theta) = \nabla_\theta \log p_v$ (always differentiated through the learner).
 
 </div>
 
@@ -1698,7 +1729,7 @@ Shorthand: $q_v = q(v \mid x, a_{\lt t})$ for the sampler and $p_v = p_\theta(v 
 
 Apply the same log-derivative identity as before:
 
-$$\bar{\boldsymbol{\xi}} = \sum_{v \in \mathcal{V}} \frac{q_v}{p_v} \, \nabla_\theta p_v$$
+$$\bar{\boldsymbol{\xi}} = \sum_{v \in \mathcal{V}} q_v \, \nabla_\theta \log p_v = \sum_{v \in \mathcal{V}} \frac{q_v}{p_v} \, \nabla_\theta p_v$$
 
 <!-- step -->
 
@@ -1720,9 +1751,9 @@ $$\hat{g} = \sum_{t} \mathbb{E}_{a_{<t} \sim q}\Big[ \mathbb{E}_{a_{\geq t} \sim
 
 <!-- step -->
 
-From here on, fix the prefix (context) and study the inner term. 
-We write it as $\mathbb{E}_q[A \, \boldsymbol{\xi}_{a_t}]$. 
-With the prefix fixed, the token $a_t$ and the advantage $A$ are both still random variables.
+From here on, fix the prefix (context) and study the inner term — both the token $a_t$ and the advantage $A$ are still random variables. We write it as:
+
+$$\mathbb{E}_q\big[A \, \boldsymbol{\xi}_{a_t}\big] = \mathbb{E}_{a_{\geq t} \sim q(\cdot \mid x, a_{<t})}\big[A \, \boldsymbol{\xi}_{a_t}\big]$$
 
 ---
 
@@ -1804,24 +1835,47 @@ $$
 \end{aligned}
 $$
 
-<!-- step -->
-
 The last step uses that a constant does not change a covariance: $\text{Cov}(X, Y - c) = \text{Cov}(X, Y)$.
 
 ---
 
-## Summary: How score centering is computed
+## Summary: From the centered score to a loss
 
 Plain policy gradient uses the score of the sampled token. Score centering subtracts, at every position, the sampler-weighted average score over the vocabulary:
 
-$$\hat{g}_{\text{centered}} = \frac{1}{N} \sum_{i=1}^{N} A_i \sum_{t=1}^{T} \Big( \underbrace{\boldsymbol{\xi}_{a_{i,t}}}_{\text{sampled token}} - \underbrace{\sum_{v \in \mathcal{V}} q_v \, \boldsymbol{\xi}_v}_{\bar{\boldsymbol{\xi}}\text{, all tokens}} \Big)$$
+$$\hat{g}_{\text{centered}} = \mathbb{E}_{a \sim q}\left[ A \sum_{t=1}^{T} \Big( \underbrace{\boldsymbol{\xi}_{a_t}}_{\text{sampled token}} - \underbrace{\sum_{v \in \mathcal{V}} q_v \, \boldsymbol{\xi}_v}_{\bar{\boldsymbol{\xi}}\text{, all tokens}} \Big) \right]$$
 
-As a loss, this is one extra term per position, with $q$ held constant (no gradient):
+<div class="shorthand-note">
+
+Recall: $\hat{g} = \mathbb{E}_{a \sim q}\big[A \sum_{t=1}^{T} \boldsymbol{\xi}_{a_t}\big]$ is our estimated off-policy gradient, and $\boldsymbol{\xi}_v = \nabla_\theta \log p_v$.
+
+</div>
+
+Since $q$ is held constant (stop-gradient), this is the gradient of one extra loss term per position:
 
 $$\ell_t = -A \Big( \log p_{a_t} - \sum_{v \in \mathcal{V}} q_v \log p_v \Big)$$
 
-- The learner already computes $\log p_v$ for every token. The only new input is the sampler's $q$.
-- Storing all of $q$ per position is too expensive, so the sum is approximated: the sampler's top-$k$ log-probs ($k = 128$ in the paper), or a few tokens drawn from $q$ (8 in Tinker).
+<div class="shorthand-note">
+
+Recall: standard per-token policy-gradient loss is $\ell_t^{\text{PG}} = -A \log p_{a_t}$.
+
+</div>
+
+The extra term cancels out the implicit cross-entropy pull toward the sampler $q$.
+
+---
+
+## Computing score centering in practice
+
+Shipping full-vocab $q$ is infeasible (152K tokens in fp32 $\approx$ 20 TB for 1024 × 32K rollouts). Two ways to approximate $\bar{\boldsymbol{\xi}} = \sum_{v \in \mathcal{V}} q_v \, \boldsymbol{\xi}_v$:
+
+- **Top-$k$ head** ($k = 128$, Marek & Ryabinin): log the sampler's top-$k$ set $H$ (IDs + probs) and fold the rescaled tail into $H$ (zero extra variance, tiny tail bias, $<1\%$ overhead):
+
+$$\bar{\boldsymbol{\xi}} \approx \sum_{v \in H} (q_v - \rho \, p_v) \, \boldsymbol{\xi}_v, \qquad \rho = \frac{1 - \sum_{v \in H} q_v}{1 - \sum_{v \in H} p_v}$$
+
+- **Token-sample Monte Carlo** ($K = 8$, Tinker): draw $v_1, \dots, v_K \sim q$ (**unbiased** zero drift in expectation, ships only $K$ token IDs with no floats, adds just $+1/K$ variance — $+12.5\%$ at $K = 8$):
+
+$$\bar{\boldsymbol{\xi}} \approx \frac{1}{K} \sum_{j=1}^{K} \boldsymbol{\xi}_{v_j}$$
 
 ---
 
@@ -1831,17 +1885,17 @@ $$\ell_t = -A \Big( \log p_{a_t} - \sum_{v \in \mathcal{V}} q_v \log p_v \Big)$$
 
 - **Score centering** removes the drift, the pull toward the sampler that carries no learning signal.
 - It does not make training on-policy: the signal is still $\text{Cov}_q(A, \boldsymbol{\xi}_{a_t})$, measured under the sampler, not the learner.
-- **Importance sampling** (e.g., TIS) shifts the signal back toward the learner, but clipping introduces its **own** residual drift ($\mathbb{E}_q[\tilde{w}_t \boldsymbol{\xi}_{a_t}] \neq \mathbf{0}$, from clipped tokens where $p > Cq$ — a different vector than plain PG's $\bar{\boldsymbol{\xi}}$).
-- They fix different problems and are composable, **provided you weight first and center the weighted score** ($\tilde{w}_t \boldsymbol{\xi}_{a_t} - \mathbb{E}_q[\tilde{w}_v \boldsymbol{\xi}_v]$) rather than naively stacking vanilla SC + TIS.
+- **Importance sampling** (e.g., TIS) shifts the signal back toward the learner, but clipping creates its **own** residual drift from clipped tokens ($p > Cq$), distinct from plain PG's $\bar{\boldsymbol{\xi}}$.
+- They fix different problems and compose cleanly **if you weight first, then center** ($\tilde{w}_{a_t} \boldsymbol{\xi}_{a_t} - \mathbb{E}_{v \sim q}[\tilde{w}_v \boldsymbol{\xi}_v]$) — naively stacking vanilla SC + TIS leaves drift behind.
 
 ---
 
 <!-- class: diagram-xs -->
-## Quantization vs. staleness
+## Quantization vs. staleness with score centering
 
 <!-- cite-right: marek2026score -->
 
-- **Quantization:** The sampler has the learner's weights, just lower precision. Score centering alone is enough.
+- **Quantization:** The sampler has the learner's weights, just lower precision. Score centering fixes mismatched gradient.
 - **Staleness:** The learner moves away from the sampler, so score centering needs importance sampling too. Taking several gradient steps per batch causes the same kind of staleness.
 
 <!-- img-align: center -->
@@ -1864,31 +1918,36 @@ $$\ell_t = -A \Big( \log p_{a_t} - \sum_{v \in \mathcal{V}} q_v \log p_v \Big)$$
 <!-- class: content-tight -->
 ## What score centering optimizes (and why SC + IS is subtle)
 
-<!-- footnote-right: [Dai, STACX Lab](https://stacx-lab.github.io/blog/score-centering/) · [Wang](https://yichuan-w.github.io/asset/talks/rl-reinforce-to-score-centering.html#26) -->
+<!-- footnote-right: [Dai, STACX Lab](https://stacx-lab.github.io/blog/score-centering/) -->
 
-Fix a prefix with learner logits $z$, $p = \text{softmax}(z)$, and sampler $q$. In logit space, the score is $\nabla_z \log p_{a_t} = e_{a_t} - p$, so $\bar{\boldsymbol{\xi}} = \mathbb{E}_{v \sim q}[e_v - p] = q - p$, and subtracting it cancels $p$ completely:
+Fix a prefix with learner logits $z$, $p = \text{softmax}(z)$, and sampler $q$. With $e_v$ the **one-hot vector** for token $v$, the logit-space score is $\nabla_z \log p_{a_t} = e_{a_t} - p$, so $\bar{\boldsymbol{\xi}}_z = \mathbb{E}_{v \sim q}[e_v - p] = q - p$, and $p$ cancels completely:
 
 $$(e_{a_t} - p) - (q - p) = e_{a_t} - q$$
+
+<div class="shorthand-note">
+
+Softmax identity: $\log p_{a_t} = z_{a_t} - \log \sum_u e^{z_u} \;\Rightarrow\; \nabla_z \log p_{a_t} = e_{a_t} - p$ (negative cross-entropy gradient).
+
+</div>
 
 <div class="mdp-table">
 
 | Method | Expected logit gradient | Constant reward ($A = 1$) | What it does |
 |---|---|---|---|
 | Raw off-policy PG | $\mathbb{E}_q[A\,(e_{a_t} - p)]$ | $q - p \neq 0$ | Drift toward $q$ |
-| Score centering ($-\bar{\boldsymbol{\xi}}$) | $\mathbb{E}_q[A\,(e_{a_t} - q)]$ | $\mathbf{0}$ | **Valid** (zero drift); targets sampler $q$ |
+| Score centering ($-\bar{\boldsymbol{\xi}}$) | $\mathbb{E}_q[A\,(e_{a_t} - q)]$ | $\mathbf{0}$ | **Valid, not unbiased**; targets sampler $q$ |
 | Naive SC + IS ($\times\, p/q$ after SC) | $\mathbb{E}_p[A\,(e_{a_t} - q)]$ | $p - q \neq 0$ | **Mismatch:** drift returns, flipped sign |
 | On-policy target | $\mathbb{E}_p[A\,(e_{a_t} - p)]$ | $\mathbf{0}$ | Unbiased & valid for $p$ |
 
 </div>
 
-- **Valid, not unbiased [@dai2026score; @wang2026score]:** A constant reward ($A = 1$) carries no learning signal, so a **valid** update must average to $\mathbf{0}$. SC restores this by swapping $p \to q$ in the logit gradient.
-- **Order matters when combining SC + IS:** applying IS *after* SC brings drift back (row 3). Weight *first*, then subtract that weighted average ($\omega_{a_t} \boldsymbol{\xi}_{a_t} - \mathbb{E}_q[\omega_v \boldsymbol{\xi}_v]$).
+**Score centering alone (row 2) is valid, not unbiased [@dai2026score]** (unlike row 4, which is both): constant reward ($A = 1$) averages to $\mathbf{0}$ because SC swaps $p \to q$ in the output logit gradient (backpropping through every layer) — and row 3 shows why IS *after* SC breaks that cancellation.
 
 ---
 
 <!-- columns: 40/60 -->
-<!-- valign: center -->
 <!-- class: fig-right -->
+
 ## Sampler Replay: Train the sampler, not the trainer
 
 <!-- cite-right: aghajohari2026sampler -->
@@ -1896,8 +1955,8 @@ $$(e_{a_t} - p) - (q - p) = e_{a_t} - q$$
 <div class="col-text-sm">
 
 - **Reframing:** We deploy the **sampler** $q$ at test time — use the learner $p_\theta$ as a surrogate to differentiate through the sampler.
-- **Unifying idea:** Full-vocab **SC equals replaying the sampler's logits** on the forward pass (straight-through). **Sampler Replay** extends this to **hidden states** at every layer, generalizing both SC and routing replay.
-- **Activation Trust Weighting (ATW):** Replaces TIS (which can conflict with SC/Replay) by down-weighting tokens whose sampler and learner hidden states diverge.
+- **Beyond SC:** SC only corrects the **output logit gradient** (replaying logits). **Sampler Replay** replays **activations at every layer** so the trainer differentiates through the sampler's internal states (generalizing SC + routing replay, at higher cost).
+- **Activation Trust Weighting (ATW):** Replaces TIS (which conflicts with SC/Replay) by down-weighting tokens where sampler and learner activations still diverge.
 
 </div>
 
@@ -1987,7 +2046,7 @@ The bars come in multiples of $1/8$, and the third row, Reinforce with score cen
 
 ---
 
-## Tinker uses a different score-centering approximation (token-based sample)
+## Tinker uses the token-based sample score-centering approximation (see slide 58)
 
 <!-- class: content-tight -->
 
@@ -2059,7 +2118,7 @@ RL in industry is often more brute force than clever/insightful.
 
 I have a lot of content expanding on this stuff!
 
-- **Slides:** [rlhfbook.com/mit-2026](https://rlhfbook.com/mit-2026)
+- **Slides:** [rlhfbook.com/rl-systems](https://rlhfbook.com/rl-systems)
 - **Course:** 14 lectures, Q&As, and guest episodes at [rlhfbook.com/course](https://rlhfbook.com/course)
 - **Book:** [rlhfbook.com](https://rlhfbook.com), also in print from [Manning](https://www.manning.com/books/reinforcement-learning-from-human-feedback)
 - **Newsletter:** [interconnects.ai](https://www.interconnects.ai/)
