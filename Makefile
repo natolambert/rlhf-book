@@ -346,18 +346,19 @@ EXTRA_LECTURE_NAMES = $(basename $(notdir $(EXTRA_LECTURE_SOURCES)))
 
 # Map from dir name to its .md source file (prefer talk.md over slides.md)
 teach_source = $(firstword $(wildcard teach/$(1)/talk.md teach/$(1)/slides.md))
-COLLOQUIUM = uv run --extra teach colloquium
+TEACH_BASE_URL = https://rlhfbook.com/teach
 
 # Deck builds are content-addressed so CI can cache them: each successful
 # build writes a stamp hashing the deck's inputs (source .md, referenced
-# assets, custom_css, local refs.bib, and pyproject.toml for the colloquium
-# pin). When the stamp matches and the outputs exist, the deck is skipped. On
-# a stamp miss the cached outputs are deleted before rebuilding so a silent
-# export failure or removed asset can never ship stale files. CI caches
-# $(BUILD)/html/teach together with $(TEACH_STAMP_DIR); mtimes are useless
-# after checkout/cache-restore, hence hashes instead of make deps.
+# assets, custom_css, local refs.bib, pyproject.toml for the colloquium
+# pin, and the deck build scripts). When the stamp matches and the outputs
+# exist, the deck is skipped. On a stamp miss the cached outputs are deleted
+# before rebuilding so a silent export failure or removed asset can never ship
+# stale files. CI caches $(BUILD)/html/teach together with $(TEACH_STAMP_DIR);
+# mtimes are useless after checkout/cache-restore, hence hashes instead of make deps.
 TEACH_STAMP_DIR = $(BUILD)/.teach-stamps
 DECK_ASSETS = uv run --extra teach python teach/scripts/deck_assets.py
+BUILD_DECK = uv run --extra teach python teach/scripts/build_deck.py
 
 teach: $(foreach d,$(TEACH_DIRS),teach-$(d)) course-lectures extras-lectures
 	@# Prune outputs for talks that no longer exist (a restored cache may carry them)
@@ -402,16 +403,12 @@ teach-%:
 	@mkdir -p $(BUILD)/html/teach/$* $(TEACH_STAMP_DIR)
 	@src=$(call teach_source,$*); out=$(BUILD)/html/teach/$*; stamp=$(TEACH_STAMP_DIR)/talk-$*.sha; \
 	cur=$$($(DECK_ASSETS) hash $$src); \
-	if [ "$$(cat $$stamp 2>/dev/null)" = "$$cur" ] && [ -s $$out/index.html ] && [ -s $$out/slides.pdf ]; then \
+	if [ "$$(cat $$stamp 2>/dev/null)" = "$$cur" ] && $(DECK_ASSETS) has-outputs $$src $$out; then \
 		echo "Cached teach/$* (inputs unchanged)"; \
 	else \
-		rm -f $$stamp $$out/index.html $$out/slides.pdf; rm -rf $$out/assets; \
-		{ $(COLLOQUIUM) build $$src -o $$out/ && \
-		  ( cd $$out && for f in *.html; do [ "$$f" != "index.html" ] && mv "$$f" index.html || true; done ) && \
-		  [ -s $$out/index.html ] && \
-		  $(COLLOQUIUM) export $$src -o $$out/slides.pdf && \
-		  [ -s $$out/slides.pdf ] && \
-		  $(DECK_ASSETS) copy $$src $$out && \
+		rm -f $$stamp $$out/index.html $$out/slides.pdf $$out/share.png; rm -rf $$out/assets; \
+		{ $(BUILD_DECK) $$src $$out --url $(TEACH_BASE_URL)/$*/ && \
+		  $(DECK_ASSETS) has-outputs $$src $$out && \
 		  echo "$$cur" > $$stamp && \
 		  echo "Built teach/$*"; } || { echo "FAILED teach/$* (missing output or export error)" >&2; exit 1; }; \
 	fi
@@ -420,16 +417,12 @@ course-lecture-%:
 	@mkdir -p $(BUILD)/html/teach/course/$* $(TEACH_STAMP_DIR)
 	@src=teach/course/$*.md; out=$(BUILD)/html/teach/course/$*; stamp=$(TEACH_STAMP_DIR)/course-$*.sha; \
 	cur=$$($(DECK_ASSETS) hash $$src); \
-	if [ "$$(cat $$stamp 2>/dev/null)" = "$$cur" ] && [ -s $$out/index.html ] && [ -s $$out/slides.pdf ]; then \
+	if [ "$$(cat $$stamp 2>/dev/null)" = "$$cur" ] && $(DECK_ASSETS) has-outputs $$src $$out; then \
 		echo "Cached teach/course/$* (inputs unchanged)"; \
 	else \
-		rm -f $$stamp $$out/index.html $$out/slides.pdf; rm -rf $$out/assets; \
-		{ $(COLLOQUIUM) build $$src -o $$out/ && \
-		  ( cd $$out && for f in *.html; do [ "$$f" != "index.html" ] && mv "$$f" index.html || true; done ) && \
-		  [ -s $$out/index.html ] && \
-		  $(COLLOQUIUM) export $$src -o $$out/slides.pdf && \
-		  [ -s $$out/slides.pdf ] && \
-		  $(DECK_ASSETS) copy $$src $$out && \
+		rm -f $$stamp $$out/index.html $$out/slides.pdf $$out/share.png; rm -rf $$out/assets; \
+		{ $(BUILD_DECK) $$src $$out --url $(TEACH_BASE_URL)/course/$*/ && \
+		  $(DECK_ASSETS) has-outputs $$src $$out && \
 		  echo "$$cur" > $$stamp && \
 		  echo "Built teach/course/$*"; } || { echo "FAILED teach/course/$* (missing output or export error)" >&2; exit 1; }; \
 	fi
@@ -438,16 +431,12 @@ extras-lecture-%:
 	@mkdir -p $(BUILD)/html/teach/extras/$* $(TEACH_STAMP_DIR)
 	@src=teach/extras/$*.md; out=$(BUILD)/html/teach/extras/$*; stamp=$(TEACH_STAMP_DIR)/extras-$*.sha; \
 	cur=$$($(DECK_ASSETS) hash $$src); \
-	if [ "$$(cat $$stamp 2>/dev/null)" = "$$cur" ] && [ -s $$out/index.html ] && [ -s $$out/slides.pdf ]; then \
+	if [ "$$(cat $$stamp 2>/dev/null)" = "$$cur" ] && $(DECK_ASSETS) has-outputs $$src $$out; then \
 		echo "Cached teach/extras/$* (inputs unchanged)"; \
 	else \
-		rm -f $$stamp $$out/index.html $$out/slides.pdf; rm -rf $$out/assets; \
-		{ $(COLLOQUIUM) build $$src -o $$out/ && \
-		  ( cd $$out && for f in *.html; do [ "$$f" != "index.html" ] && mv "$$f" index.html || true; done ) && \
-		  [ -s $$out/index.html ] && \
-		  $(COLLOQUIUM) export $$src -o $$out/slides.pdf && \
-		  [ -s $$out/slides.pdf ] && \
-		  $(DECK_ASSETS) copy $$src $$out && \
+		rm -f $$stamp $$out/index.html $$out/slides.pdf $$out/share.png; rm -rf $$out/assets; \
+		{ $(BUILD_DECK) $$src $$out --url $(TEACH_BASE_URL)/extras/$*/ && \
+		  $(DECK_ASSETS) has-outputs $$src $$out && \
 		  echo "$$cur" > $$stamp && \
 		  echo "Built teach/extras/$*"; } || { echo "FAILED teach/extras/$* (missing output or export error)" >&2; exit 1; }; \
 	fi

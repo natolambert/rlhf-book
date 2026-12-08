@@ -19,19 +19,24 @@ from pathlib import Path
 # paths (`/assets/...`).
 _ASSET_RE = re.compile(r"(?<![A-Za-z0-9_./:-])assets/[A-Za-z0-9_./-]+")
 _CUSTOM_CSS_RE = re.compile(r"^custom_css:\s*([^\s#]+)", re.MULTILINE)
+_SHARE_IMAGE_RE = re.compile(r"^share_image:\s*([^\n#]+)", re.MULTILINE)
 
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def _extract_custom_css(deck_path: Path, text: str) -> Path | None:
+def _extract_frontmatter(text: str) -> str:
     if not text.startswith("---"):
-        return None
+        return ""
     end = text.find("\n---", 3)
-    if end == -1:
+    return "" if end == -1 else text[3:end]
+
+
+def _extract_custom_css(deck_path: Path, text: str) -> Path | None:
+    frontmatter = _extract_frontmatter(text)
+    if not frontmatter:
         return None
-    frontmatter = text[3:end]
     m = _CUSTOM_CSS_RE.search(frontmatter)
     if not m:
         return None
@@ -40,6 +45,29 @@ def _extract_custom_css(deck_path: Path, text: str) -> Path | None:
         return None
     css_path = deck_path.parent / raw
     return css_path if css_path.is_file() else None
+
+
+def expected_share_output(deck_path: Path) -> str | None:
+    """Return the relative share-image path expected inside out_dir, or None for external URLs."""
+    frontmatter = _extract_frontmatter(deck_path.read_text(encoding="utf-8"))
+    m = _SHARE_IMAGE_RE.search(frontmatter) if frontmatter else None
+    if not m:
+        return "share.png"
+    raw = m.group(1).strip().strip("\"'")
+    if not raw or raw.lower() in {"auto", "true", "false", "none", "share.png"}:
+        return "share.png"
+    if raw.startswith("/") or re.match(r"^[a-z][a-z0-9+.-]*:", raw, re.IGNORECASE):
+        return None
+    return raw
+
+
+def has_outputs(deck_path: Path, out_dir: Path) -> bool:
+    """Return True if all required built outputs for deck_path exist and are non-empty."""
+    required = ["index.html", "slides.pdf"]
+    share_rel = expected_share_output(deck_path)
+    if share_rel:
+        required.append(share_rel)
+    return all((out_dir / rel).is_file() and (out_dir / rel).stat().st_size > 0 for rel in required)
 
 
 def referenced_assets(deck_path: Path) -> list[str]:
@@ -66,9 +94,14 @@ def deck_hash(deck_path: Path) -> str:
         h.update(b"\0")
 
     root = _repo_root()
-    pyproject = root / "pyproject.toml"
-    if pyproject.is_file():
-        add_file("pyproject.toml", pyproject)
+    for rel_tool in (
+        "pyproject.toml",
+        "teach/scripts/build_deck.py",
+        "teach/scripts/deck_assets.py",
+    ):
+        tool_path = root / rel_tool
+        if tool_path.is_file():
+            add_file(rel_tool, tool_path)
 
     add_file(deck_path.name, deck_path)
 
@@ -108,7 +141,7 @@ def copy_assets(deck_path: Path, out_dir: Path) -> None:
 def main(argv: list[str]) -> int:
     if len(argv) < 3:
         print(
-            "Usage: deck_assets.py <hash|copy|list> <deck.md> [out_dir]",
+            "Usage: deck_assets.py <hash|copy|list|has-outputs> <deck.md> [out_dir]",
             file=sys.stderr,
         )
         return 2
@@ -129,6 +162,11 @@ def main(argv: list[str]) -> int:
             return 2
         copy_assets(deck_path, Path(argv[3]))
         return 0
+    if cmd == "has-outputs":
+        if len(argv) < 4:
+            print("Usage: deck_assets.py has-outputs <deck.md> <out_dir>", file=sys.stderr)
+            return 2
+        return 0 if has_outputs(deck_path, Path(argv[3])) else 1
 
     print(f"Unknown command: {cmd}", file=sys.stderr)
     return 2
