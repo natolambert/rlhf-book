@@ -27,41 +27,6 @@ from colloquium.parse import parse_file
 
 _OG_IMAGE_RE = re.compile(r'(<meta property="og:image" content="[^"]+">)')
 
-# Colloquium hides `.colloquium-controls` on touch devices alongside the
-# fullscreen Present button. Keep `Copy slide` and `PDF` accessible in the
-# top-right on mobile (styled to match the mobile `SLIDES` pill so they read
-# cleanly on both portrait black letterbox bars and landscape white slides),
-# while keeping Present, print, capture, and embedded modes hidden.
-_MOBILE_CONTROLS_CSS = """
-@media (hover: none) and (pointer: coarse) {
-  body:not(.colloquium-capture):not(.colloquium-embedded) .colloquium-controls {
-    display: flex !important;
-    top: max(12px, env(safe-area-inset-top));
-    right: max(12px, env(safe-area-inset-right));
-    gap: 8px;
-  }
-  .colloquium-control {
-    opacity: 1;
-    height: 36px;
-    padding: 0 14px;
-    font-size: 13px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.94);
-    color: var(--colloquium-accent);
-    border: 1px solid rgba(15, 52, 96, 0.14);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
-  }
-  .colloquium-present {
-    display: none !important;
-  }
-}
-@media print {
-  .colloquium-controls {
-    display: none !important;
-  }
-}
-"""
-
 
 def _inject_og_dimensions(html: str, width: int, height: int) -> str:
     if 'property="og:image:width"' in html:
@@ -108,8 +73,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if deck.pdf is False or not deck.pdf:
         deck.pdf = "slides.pdf"
-
-    deck.custom_css = f"{deck.custom_css}\n{_MOBILE_CONTROLS_CSS}" if deck.custom_css else _MOBILE_CONTROLS_CSS
 
     html = build_deck(deck, output_stem="index")
     if generate_share_png:
