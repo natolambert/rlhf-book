@@ -2118,7 +2118,7 @@ RL in industry is often more brute force than clever/insightful.
 
 I have a lot of content expanding on this stuff!
 
-- **Slides:** [rlhfbook.com/rl-systems](https://rlhfbook.com/rl-systems)
+- **Slides:** [rlhfbook.com/teach/rl-systems-v3/](https://rlhfbook.com/teach/rl-systems-v3/)
 - **Course:** 14 lectures, Q&As, and guest episodes at [rlhfbook.com/course](https://rlhfbook.com/course)
 - **Book:** [rlhfbook.com](https://rlhfbook.com), also in print from [Manning](https://www.manning.com/books/reinforcement-learning-from-human-feedback)
 - **Newsletter:** [interconnects.ai](https://www.interconnects.ai/)
