@@ -511,21 +511,21 @@ The `.detach()` is critical — targets are fixed from the rollout, not somethin
 
 ## PPO critic loss in code
 
-The value function has its **own clipping** — same idea as the policy clip, but easy to overlook. It prevents the critic from jumping too far from its rollout-time predictions in a single update:
+The value function has its **own clipping** — same idea as the policy clip, but easy to overlook. It limits the training signal when a prediction moves too far from its pre-update value:
 
 ```python
 # Current critic predictions
 v_pred = value_net(completions)  # (B, L)
 
-# old_values: critic predictions from rollout time (before any training updates, gradient detached)
-# Clamp new predictions to stay within eps of the rollout values
+# old_values: critic predictions before training updates (gradient detached)
+# Clamp only for the alternative loss; v_pred itself is not constrained
 v_clip = torch.clamp(v_pred, old_values - eps, old_values + eps)
 vf_unclipped = 0.5 * (v_pred - targets) ** 2
 vf_clipped   = 0.5 * (v_clip - targets) ** 2
 vf_loss = torch.max(vf_unclipped, vf_clipped)
 ```
 
-`torch.max` picks the worse (more conservative) loss — if the unclipped prediction is already close to the target, the clipped version won't interfere.
+`torch.max` selects the larger error per token. Beyond the clip range, a move toward the target can select the flat clipped branch (zero gradient for that token), even if the unclipped error is small. A move away still gets a corrective gradient.
 
 ---
 
