@@ -322,7 +322,7 @@ Two implementation-level views of this MDP: **token-level** (each token is a sep
 
 The objective...
 
-$$J(\theta) = \mathbb{E}_{\tau \sim p_\theta}[R(\tau)]$$
+$$J(\theta) = \mathbb{E}_{\tau \sim p_\theta}[R(\tau)], \qquad \theta^* = \arg\max_\theta J(\theta)$$
 
 and its gradient:
 
