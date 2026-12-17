@@ -26,6 +26,38 @@ custom_css: talk.css
 <p>Executive Director, Trillium Labs</p>
 <p>Online Lecture</p>
 </div>
+
+---
+
+<!-- columns: 50/50 -->
+<!-- valign: center -->
+
+## Recommended watching: Before & after this lecture
+
+**Before:** RL implementation basics
+
+```iframe
+src: https://www.youtube.com/embed/i-AIMpZHgeg?list=PLL1tdVxB1CpVpEtMHxwuR4uI4Lxjw00_y
+title: "Lecture 4: RL Implementation & Practice"
+height: 300
+style: "border:none;display:block;width:100%;aspect-ratio:16/9;height:auto"
+```
+
+[**Lecture 4: RL Implementation & Practice**](https://www.youtube.com/watch?v=i-AIMpZHgeg&list=PLL1tdVxB1CpVpEtMHxwuR4uI4Lxjw00_y&index=5) ([slides](https://rlhfbook.com/teach/course/lec4-chap6-p2/)) — PyTorch policy gradients, loss aggregation, and async basics.
+
+|||
+
+**Before or after:** Broader post-training context
+
+```iframe
+src: https://www.youtube.com/embed/Ud4sQz-5TOk
+title: "Today's Most Impactful Post-Training Research Directions"
+height: 300
+style: "border:none;display:block;width:100%;aspect-ratio:16/9;height:auto"
+```
+
+[**Today's Most Impactful Post-Training Research Directions**](https://www.youtube.com/watch?v=Ud4sQz-5TOk) ([slides](https://natolambert.com/slides/2026/cornell-post-training/talk.html)) — high-level post-training overview and open research directions.
+
 ---
 
 <!-- class: fig-below -->
@@ -2046,7 +2078,7 @@ The bars come in multiples of $1/8$, and the third row, Reinforce with score cen
 
 ---
 
-## Tinker uses the token-based sample score-centering approximation (see slide 58)
+## Tinker uses the token-based sample score-centering approximation (see slide 59)
 
 <!-- class: content-tight -->
 
