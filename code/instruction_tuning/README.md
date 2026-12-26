@@ -64,6 +64,11 @@ locks onto the chat template, then continues a slow decline as it refines
 response style. `grad_norm` settles after the same early transition; the
 remaining spikes correspond to longer / harder rows in the batch.
 
+This run used `transformers` 5.8.0, which split OLMo-2 text with GPT-2's rules
+instead of the model's own (fixed in 5.13.0, now the minimum version). With the
+correct tokenizer, expect the loss to start near 2.1 instead of 2.4 and to drop
+less. The two curves meet after about 200 steps.
+
 ## Quick Start
 
 ```bash
