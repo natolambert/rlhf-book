@@ -182,6 +182,9 @@ Train reward models on various datasets:
 # Standard Preference RM (Chapter 5) - Bradley-Terry on UltraFeedback
 uv run python -m reward_models.train_preference_rm --config reward_models/configs/preference_rm.yaml
 
+# Evaluate it on RewardBench (train with save_model: true first)
+uv run python -m reward_models.eval_rewardbench --model_path outputs/preference_rm
+
 # Outcome Reward Model (Chapter 5) - trains on GSM8K
 uv run python -m reward_models.train_orm --config reward_models/configs/orm.yaml
 

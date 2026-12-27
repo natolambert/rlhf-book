@@ -62,6 +62,32 @@ educational baseline, not universally optimal hyperparameters.
 
 Reward models are commonly trained for around one epoch to reduce overfitting. This example uses two epochs because it produced cleaner validation curves in a small local 5k-pair sweep, but users should monitor `val/loss` and `val/accuracy` during the second epoch and reduce `epochs` if validation metrics degrade.
 
+## Evaluate on RewardBench
+
+`eval_rewardbench.py` scores a trained preference RM on [RewardBench](https://arxiv.org/abs/2403.13787), with the
+official sections and weights. Set `save_model: true` in `configs/preference_rm.yaml`, train, then run:
+
+```bash
+uv run python -m reward_models.eval_rewardbench --model_path outputs/preference_rm
+```
+
+One run of the default config:
+
+| Section | Model | Longer wins |
+|---------|-------|-------------|
+| Chat | 91.3% | 77.8% |
+| Chat Hard | 38.2% | 30.0% |
+| Safety | 45.1% | 39.9% |
+| Reasoning | 69.2% | 32.6% |
+| **Overall** | **60.9%** | **45.1%** |
+
+"Longer wins" always picks the longer answer, without any model. Read each score against it: 91% on Chat looks
+strong, but length alone gets 78%. Over all pairs, this model is right 78.5% of the time when the better answer is
+longer, and 46.3% when it is shorter.
+
+Runs differ by a few points: four runs of this config scored 58% to 62% overall. The evaluation takes about
+3 minutes on an A10.
+
 ## Known Issues
 
 - Training curves may be noisy - hyperparameters not yet optimized
@@ -70,5 +96,4 @@ Reward models are commonly trained for around one epoch to reduce overfitting. T
 
 ## TODOs for Community Contributions
 
-- [ ] Evaluate on standard benchmarks (RewardBench)
 - [ ] Add data augmentation and curriculum learning

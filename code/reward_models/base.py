@@ -9,6 +9,7 @@ Note: We use full fine-tuning for simplicity with small models (0.6B-1.7B).
 """
 
 import os
+from pathlib import Path
 from typing import Callable
 
 import torch
@@ -85,6 +86,21 @@ class BaseRewardModel(nn.Module):
 
     def count_trainable_params(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+    def save(self, path: str | Path, tokenizer: AutoTokenizer) -> None:
+        """Save the backbone and tokenizer in Hugging Face format, and the head next to them."""
+        self.model.save_pretrained(path)
+        tokenizer.save_pretrained(path)
+        torch.save(self.head.state_dict(), Path(path) / "reward_head.pt")
+        print(f"Saved reward model to {path}")
+
+    @classmethod
+    def load(cls, path: str | Path, device: str | torch.device = "cuda"):
+        """Load a reward model written by `save`."""
+        model = cls(model_id=str(path), device=device)
+        head = torch.load(Path(path) / "reward_head.pt", map_location="cpu", weights_only=True)
+        model.head.load_state_dict(head)
+        return model.to(device)
 
 
 # =============================================================================

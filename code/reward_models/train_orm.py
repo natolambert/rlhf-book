@@ -648,6 +648,9 @@ def main():
     cfg = load_config(args.config)
     model = train_orm(config=cfg)
 
+    if cfg.save_model:
+        model.save(f"{cfg.output_dir}/orm", load_tokenizer(cfg.model_id))
+
     if not cfg.skip_demo:
         tokenizer = load_tokenizer(cfg.model_id)
         demo_scoring(model, tokenizer, cfg)

@@ -31,6 +31,10 @@ seed: 7
 device: cuda
 device_id: 0
 
+# Saving
+save_model: false
+output_dir: ./outputs
+
 # Logging / demo
 use_wandb: true
 skip_demo: false

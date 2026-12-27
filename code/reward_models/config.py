@@ -43,6 +43,10 @@ class Config(BaseModel):
     device: str = "cuda"
     device_id: int = Field(default=0, ge=0)
 
+    # Saving
+    save_model: bool = False
+    output_dir: str = "./outputs"
+
     # Logging / demo
     use_wandb: bool = True
     skip_demo: bool = False
