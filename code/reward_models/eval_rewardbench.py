@@ -68,15 +68,17 @@ def score_answers(
     max_length: int,
     batch_size: int,
 ) -> tuple[list[float], list[int]]:
-    """Return the reward and the length in tokens of each prompt + answer, in input order."""
+    """Return the reward and the full length in tokens of each prompt + answer, in input order."""
     model.eval()
-    sequences = []
+    sequences, lengths = [], []
     for prompt, answer in zip(prompts, answers, strict=True):
         messages = [
             {"role": "user", "content": prompt},
             {"role": "assistant", "content": answer},
         ]
         sequences.append(tokenize_messages(tokenizer, messages, max_length)["input_ids"])
+        # Measured without the limit, so that the baseline doesn't depend on max_length
+        lengths.append(len(tokenize_messages(tokenizer, messages, 1_000_000)["input_ids"]))
 
     rewards = [0.0] * len(sequences)
     # Batch similar lengths together to save padding
@@ -91,7 +93,7 @@ def score_answers(
         )
         for i, reward in zip(rows, batch_rewards.tolist(), strict=True):
             rewards[i] = reward
-    return rewards, [len(sequence) for sequence in sequences]
+    return rewards, lengths
 
 
 def section_scores(correct: list[float], subsets: list[str]) -> dict[str, float]:

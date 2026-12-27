@@ -1,8 +1,9 @@
-"""Tests for the RewardBench section scores. No downloads and no model."""
+"""Tests for the RewardBench evaluation. No downloads and no real model."""
 
 import pytest
+import torch
 
-from reward_models.eval_rewardbench import SECTIONS, section_scores
+from reward_models.eval_rewardbench import SECTIONS, score_answers, section_scores
 
 
 # Pairs per subset in the "filtered" split of allenai/reward-bench
@@ -49,3 +50,34 @@ def test_overall_is_the_mean_of_the_sections() -> None:
     assert scores == pytest.approx(
         {"Chat": 1.0, "Chat Hard": 0.0, "Safety": 0.0, "Reasoning": 0.0, "Overall": 0.25}
     )
+
+
+class WordTokenizer:
+    """One token per word."""
+
+    chat_template = None
+    pad_token_id = 0
+
+    def __call__(self, text, max_length, **kwargs):
+        return {"input_ids": [1] * len(text.split()[:max_length])}
+
+
+class CountingModel:
+    """The reward is the number of tokens the model sees."""
+
+    device = "cpu"
+
+    def eval(self):
+        pass
+
+    def get_reward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+        return attention_mask.sum(dim=1).float()
+
+
+def test_max_length_cuts_the_input_but_not_the_reported_length() -> None:
+    answers = ["word " * 20, "word " * 30]
+    rewards, lengths = score_answers(
+        CountingModel(), WordTokenizer(), ["hi", "hi"], answers, max_length=10, batch_size=2
+    )
+    assert rewards == [10.0, 10.0]
+    assert lengths[1] - lengths[0] == 10
