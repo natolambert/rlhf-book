@@ -214,6 +214,23 @@ $endif$
     .home-card-btn-code:link, .home-card-btn-code:visited { color: #fff; }
     .home-card-btn-view:link, .home-card-btn-view:visited { color: #2563eb; }
     .home-card-btn-grey:link, .home-card-btn-grey:visited { color: var(--color-text-muted); }
+    .home-card-btn-grey:hover { background: var(--color-bg-subtle); color: var(--color-heading); }
+    .home-card-btn-group {
+      display: inline-flex; align-items: stretch;
+      border: 1px solid var(--color-border); border-radius: 0.3em;
+      overflow: hidden;
+    }
+    .home-card-btn-group > a {
+      display: inline-flex; align-items: center; gap: 0.4em;
+      font-size: 0.85em; padding: 0.35em 0.7em;
+      text-decoration: none; white-space: nowrap; background: transparent;
+    }
+    .home-card-btn-group > a:link, .home-card-btn-group > a:visited { color: var(--color-text-muted); }
+    .home-card-btn-group > a:hover { background: var(--color-bg-subtle); color: var(--color-heading); }
+    .home-card-btn-group > a + a {
+      border-left: 1px solid var(--color-border);
+      padding: 0.35em 0.55em;
+    }
     :root[data-theme="dark"] .home-card-btn-code { border-color: #6e7681; background: #30363d; }
     :root[data-theme="dark"] .home-card-btn-view { border-color: #60a5fa; background: rgba(96,165,250,0.14); }
     :root[data-theme="dark"] .home-card-btn-code:link, :root[data-theme="dark"] .home-card-btn-code:visited { color: #fff; }
@@ -256,16 +273,30 @@ $endif$
     </div>
     <div style="display: flex; align-items: center; gap: 0.5em; flex-wrap: wrap;">
       <!-- One chip per translation. To add yours: open an issue, then add a chip here
-           linking to your repo or site. Keep the label in the target language;
-           include the maintainer to distinguish translations in the same language. -->
-      <a href="https://github.com/jweihe/RLHF-book-Chinese" target="_blank" rel="noopener noreferrer" class="home-card-btn home-card-btn-grey">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-        简体中文 (Simplified Chinese) · jweihe
-      </a>
-      <a href="https://github.com/around133/rlhf-book-zh" target="_blank" rel="noopener noreferrer" class="home-card-btn home-card-btn-grey">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+           linking to your site and/or repo (use .home-card-btn-group when both exist).
+           Keep the label in the target language; include the maintainer. -->
+      <span class="home-card-btn-group">
+        <a href="https://jweihe.github.io/RLHF-book-Chinese/" target="_blank" rel="noopener noreferrer" title="Read online">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          简体中文 (Simplified Chinese) · jweihe
+        </a>
+        <a href="https://github.com/jweihe/RLHF-book-Chinese" target="_blank" rel="noopener noreferrer" aria-label="GitHub source for Simplified Chinese translation (jweihe)" title="Source on GitHub">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        </a>
+      </span>
+      <a href="https://github.com/around133/rlhf-book-zh" target="_blank" rel="noopener noreferrer" class="home-card-btn home-card-btn-grey" title="Source on GitHub">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
         简体中文 (Simplified Chinese) · around133
       </a>
+      <span class="home-card-btn-group">
+        <a href="https://9bow.github.io/rlhf-book-ko/" target="_blank" rel="noopener noreferrer" title="Read online">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          한국어 (Korean) · 9bow
+        </a>
+        <a href="https://github.com/9bow/rlhf-book-ko" target="_blank" rel="noopener noreferrer" aria-label="GitHub source for Korean translation (9bow)" title="Source on GitHub">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        </a>
+      </span>
       <!-- 繁體中文 (zh-TW) by Twinkle AI pending, see issue #472 -->
     </div>
   </div>
