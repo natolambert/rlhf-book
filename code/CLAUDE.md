@@ -44,7 +44,7 @@ When a user asks for a runnable experiment, start from the closest maintained ex
 |-----------|------------|-------|
 | "Run SFT / instruction tuning" | `instruction_tuning/README.md` and `instruction_tuning/configs/sft_olmo2_1b.yaml` | Trains OLMo-2-1B base on No Robots; sanity check is the base→answer-and-stop transition on the fixed prompt pool. |
 | "Run RL / GRPO / PPO" | `policy_gradients/README.md` and `policy_gradients/configs/*.yaml` | Default task is `spell_backward`; watch `avg_correctness`, `avg_format`, and group contrast. |
-| "Train a reward model" | `reward_models/README.md` | Preference RM uses UltraFeedback; ORM uses GSM8K; PRM uses PRM800K. These are experimental and need tuning. |
+| "Train a reward model" | `reward_models/README.md` | Preference RM uses UltraFeedback; ORM uses GSM8K; PRM uses PRM800K. These are experimental and need tuning. Evaluate a saved preference RM with `reward_models.eval_rewardbench`, and compare it with the "Longer wins" column. |
 | "Train DPO / IPO / SimPO / KTO" | `direct_alignment/README.md` and `direct_alignment/configs/*.yaml` | DPO/IPO/KTO/APO are validated; SimPO/ORPO are implemented but still marked noisy. |
 | "Try rejection sampling / best-of-N" | `rejection_sampling/README.md` and `rejection_sampling/configs/*.yaml` | Always compare each reward-selection config to its matched random baseline. |
 | "Run SDPO / on-policy distillation" | `distillation/README.md` and `distillation/configs/sdpo.yaml` | Default task is `spell_backward`; watch `reward`, `loss`, and `skipped` while the poll-until-full loop maintains the effective batch. |
@@ -117,5 +117,5 @@ Gradient checkpointing can reduce memory use by ~30-40%.
 ## TODOs
 
 - [ ] Retune and validate the noisy SimPO and ORPO reference runs — see [#358](https://github.com/natolambert/rlhf-book/issues/358). For debugging context, see [direct_alignment/ORPO_SIMPO.md](direct_alignment/ORPO_SIMPO.md)
-- [ ] Add evaluation scripts for reward models
+- [ ] Add evaluation scripts for the ORM and PRM (the preference RM has `reward_models/eval_rewardbench.py`)
 - [x] ~~Remove QLoRA from reward models~~ (done — full fine-tune is the default, dead LoRA references cleaned up)

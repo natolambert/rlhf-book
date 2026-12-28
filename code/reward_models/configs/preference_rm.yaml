@@ -30,6 +30,10 @@ seed: 123
 device: cuda
 device_id: 0
 
+# Saving (needed for reward_models.eval_rewardbench)
+save_model: false
+output_dir: ./outputs
+
 # Logging / demo
 use_wandb: true
 skip_demo: false
