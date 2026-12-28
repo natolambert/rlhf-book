@@ -726,12 +726,12 @@ def main():
     cfg = load_config(args.config)
     model = train_prm(config=cfg)
 
-    if cfg.save_model:
-        model.save(f"{cfg.output_dir}/prm", load_tokenizer(cfg.model_id))
-
-    if not cfg.skip_demo:
+    if cfg.save_model or not cfg.skip_demo:
         tokenizer = load_tokenizer(cfg.model_id)
-        demo_scoring(model, tokenizer, seed=cfg.seed)
+        if cfg.save_model:
+            model.save(f"{cfg.output_dir}/prm", tokenizer)
+        if not cfg.skip_demo:
+            demo_scoring(model, tokenizer, seed=cfg.seed)
 
 
 if __name__ == "__main__":

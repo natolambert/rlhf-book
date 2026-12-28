@@ -14,10 +14,11 @@ import argparse
 
 import torch
 from datasets import load_dataset
+from tqdm import tqdm
 from transformers import AutoTokenizer
 
-from .base import load_tokenizer, pad_sequences
-from .train_preference_rm import PreferenceRewardModel, tokenize_messages
+from reward_models.base import load_tokenizer, pad_sequences
+from reward_models.train_preference_rm import PreferenceRewardModel, tokenize_messages
 
 
 # Sections and weights follow the official code, so the scores are comparable with the leaderboard:
@@ -67,6 +68,7 @@ def score_answers(
     answers: list[str],
     max_length: int,
     batch_size: int,
+    desc: str | None = None,
 ) -> tuple[list[float], list[int]]:
     """Return the reward and the full length in tokens of each prompt + answer, in input order."""
     model.eval()
@@ -76,14 +78,16 @@ def score_answers(
             {"role": "user", "content": prompt},
             {"role": "assistant", "content": answer},
         ]
-        sequences.append(tokenize_messages(tokenizer, messages, max_length)["input_ids"])
-        # Measured without the limit, so that the baseline doesn't depend on max_length
-        lengths.append(len(tokenize_messages(tokenizer, messages, 1_000_000)["input_ids"]))
+        # Measure full length before truncation so the baseline doesn't depend on max_length
+        full_ids = tokenize_messages(tokenizer, messages, max_length=None)["input_ids"]
+        sequences.append(full_ids[:max_length])
+        lengths.append(len(full_ids))
 
     rewards = [0.0] * len(sequences)
     # Batch similar lengths together to save padding
     order = sorted(range(len(sequences)), key=lambda i: len(sequences[i]))
-    for start in range(0, len(order), batch_size):
+    batches = range(0, len(order), batch_size)
+    for start in tqdm(batches, desc=desc, unit="batch", disable=desc is None):
         rows = order[start : start + batch_size]
         input_ids = pad_sequences([sequences[i] for i in rows], tokenizer.pad_token_id)
         attention_mask = pad_sequences([[1] * len(sequences[i]) for i in rows], 0)
@@ -115,6 +119,14 @@ def mean_where(values: list[float], keep: list[bool]) -> float:
     return sum(kept) / len(kept)
 
 
+def default_device() -> str:
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Evaluate a preference reward model on RewardBench",
@@ -125,9 +137,7 @@ def main():
     )
     parser.add_argument("--max_length", type=int, default=2048, help="Same as official RewardBench")
     parser.add_argument("--batch_size", type=int, default=16)
-    parser.add_argument(
-        "--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu"
-    )
+    parser.add_argument("--device", type=str, default=default_device())
     args = parser.parse_args()
 
     tokenizer = load_tokenizer(args.model_path)
@@ -136,8 +146,12 @@ def main():
 
     prompts, subsets = data["prompt"], data["subset"]
     limits = (args.max_length, args.batch_size)
-    r_chosen, len_chosen = score_answers(model, tokenizer, prompts, data["chosen"], *limits)
-    r_rejected, len_rejected = score_answers(model, tokenizer, prompts, data["rejected"], *limits)
+    r_chosen, len_chosen = score_answers(
+        model, tokenizer, prompts, data["chosen"], *limits, desc="Scoring chosen"
+    )
+    r_rejected, len_rejected = score_answers(
+        model, tokenizer, prompts, data["rejected"], *limits, desc="Scoring rejected"
+    )
 
     correct = [float(c > r) for c, r in zip(r_chosen, r_rejected, strict=True)]
     # The baseline: the longer answer wins, and equal lengths are a coin flip

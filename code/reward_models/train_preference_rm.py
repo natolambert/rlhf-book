@@ -57,17 +57,18 @@ def format_conversation(messages: List[Dict]) -> str:
 def tokenize_messages(
     tokenizer: AutoTokenizer,
     messages: List[Dict],
-    max_length: int,
+    max_length: int | None = None,
     return_tensors: str | None = None,
 ) -> Dict:
     """Tokenize messages with the tokenizer chat template when available."""
+    truncation = max_length is not None
     if tokenizer.chat_template is not None:
         return tokenizer.apply_chat_template(
             messages,
             tokenize=True,
             add_generation_prompt=False,
             max_length=max_length,
-            truncation=True,
+            truncation=truncation,
             return_dict=True,
             return_tensors=return_tensors,
         )
@@ -75,7 +76,7 @@ def tokenize_messages(
     return tokenizer(
         format_conversation(messages),
         max_length=max_length,
-        truncation=True,
+        truncation=truncation,
         add_special_tokens=True,
         return_tensors=return_tensors,
     )
@@ -575,12 +576,12 @@ def main():
     cfg = load_config(args.config)
     model = train_preference_rm(config=cfg)
 
-    if cfg.save_model:
-        model.save(f"{cfg.output_dir}/preference_rm", load_tokenizer(cfg.model_id))
-
-    if not cfg.skip_demo:
+    if cfg.save_model or not cfg.skip_demo:
         tokenizer = load_tokenizer(cfg.model_id)
-        demo_scoring(model, tokenizer)
+        if cfg.save_model:
+            model.save(f"{cfg.output_dir}/preference_rm", tokenizer)
+        if not cfg.skip_demo:
+            demo_scoring(model, tokenizer)
 
 
 if __name__ == "__main__":
