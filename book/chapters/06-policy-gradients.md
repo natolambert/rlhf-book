@@ -1294,7 +1294,10 @@ $$ {#eq:sc_loss_expanded}
 Next, let's look at this gradient not with respect to all parameters $\theta$ but just the logits $\mathbf{z}^{\text{learner}}$ of the learner, where $\pi^{\text{learner}} = \text{softmax}(\mathbf{z}^{\text{learner}})$:
 
 $$
--\nabla_{\mathbf{z}^{\text{learner}}} \ell_t = A \left( \nabla_{\mathbf{z}^{\text{learner}}} \log \text{softmax}(\mathbf{z}^{\text{learner}})_{a_t} - \sum_{v \in \mathcal{V}} \pi^{\text{sampler}}_v \, \nabla_{\mathbf{z}^{\text{learner}}} \log \text{softmax}(\mathbf{z}^{\text{learner}})_v \right)
+\begin{aligned}
+-\nabla_{\mathbf{z}^{\text{learner}}} \ell_t &= A \Bigl( \nabla_{\mathbf{z}^{\text{learner}}} \log \text{softmax}(\mathbf{z}^{\text{learner}})_{a_t} \\
+&\qquad - \sum_{v \in \mathcal{V}} \pi^{\text{sampler}}_v \, \nabla_{\mathbf{z}^{\text{learner}}} \log \text{softmax}(\mathbf{z}^{\text{learner}})_v \Bigr)
+\end{aligned}
 $$ {#eq:sc_logit_grad}
 
 To get the vector of gradients for our log-probability $\log \text{softmax}(\mathbf{z})$ at some chosen token $a_t$ or $v$, let's break it down to the gradient with respect to a specific vocabulary index $u$:
