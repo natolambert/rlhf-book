@@ -340,7 +340,9 @@ The ratio between these two policies emerges from *importance sampling*, which a
 Recall from the advantage formulation of the policy gradient (@eq:advantage_policy_gradient) that we have:
 $$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim p_\theta} \left[ \sum_{t=0}^T A^{\pi_\theta}(s_t, a_t) \nabla_\theta \log \pi_\theta(a_t|s_t) \right].$$ {#eq:advantage_policy_gradient_recall}
 
-This expectation is taken over trajectories sampled from the trajectory distribution induced by $\pi_\theta$, but in practice we want to take multiple gradient steps on a batch of data that was collected from a fixed policy $\pi_{\theta_{\text{old}}}$.
+This expectation is taken over trajectories sampled from the trajectory distribution induced by $\pi_\theta$.
+In prior deep RL, we frequently took multiple gradient steps on a batch of data collected from a fixed policy $\pi_{\theta_{\text{old}}}$.
+In modern asynchronous RL for LLMs, data is collected by a policy $\pi_{\theta_{\text{old}}}$ that lags some steps behind our learner $\pi_\theta$.
 To correct for this distribution mismatch, we multiply by the importance weight $\frac{\pi_\theta(a|s)}{\pi_{\theta_{\text{old}}}(a|s)}$, which reweights samples to account for how much more or less likely they are under the current policy versus the data-collection policy.
 Without constraints, optimizing this importance-weighted objective can lead to destructively large policy updates when the ratio diverges far from 1.
 PPO addresses this by clipping the ratio to the range $[1-\varepsilon, 1+\varepsilon]$, ensuring that the policy cannot change too drastically in a single update.
@@ -1204,11 +1206,27 @@ $$
 \kappa = \frac{1 - \sum_{v \in \mathcal{H}} \pi^{\text{sampler}}_v}{1 - \sum_{v \in \mathcal{H}} \pi^{\text{learner}}_v}
 $$ {#eq:sc_topk_tail}
 
-This is used to define an approximate version of the score centering term:
+To avoid the costly sum over all the tail tokens, we can swap for a sum over just the top-$k$ head tokens.
+The learner's expected score over the full vocabulary is zero (@eq:sc_expected_score_learner), so splitting that sum into head and tail gives:
 
 $$
-\bar{\boldsymbol{\xi}} \approx \sum_{v \in \mathcal{H}} \pi^{\text{sampler}}_v \, \boldsymbol{\xi}_v + \kappa \sum_{v \notin \mathcal{H}} \pi^{\text{learner}}_v \, \boldsymbol{\xi}_v = \sum_{v \in \mathcal{H}} \left( \pi^{\text{sampler}}_v - \kappa \, \pi^{\text{learner}}_v \right) \boldsymbol{\xi}_v
+\begin{aligned}
+\sum_{v \in \mathcal{H}} \pi^{\text{learner}}_v \, \boldsymbol{\xi}_v + \sum_{v \notin \mathcal{H}} \pi^{\text{learner}}_v \, \boldsymbol{\xi}_v &= \mathbf{0} \\
+\sum_{v \notin \mathcal{H}} \pi^{\text{learner}}_v \, \boldsymbol{\xi}_v &= - \sum_{v \in \mathcal{H}} \pi^{\text{learner}}_v \, \boldsymbol{\xi}_v
+\end{aligned}
+$$ {#eq:sc_head_tail_swap}
+
+Together, we define an approximate version of the score centering term:
+
+$$
+\begin{aligned}
+\bar{\boldsymbol{\xi}} &\approx \sum_{v \in \mathcal{H}} \pi^{\text{sampler}}_v \, \boldsymbol{\xi}_v + \kappa \sum_{v \notin \mathcal{H}} \pi^{\text{learner}}_v \, \boldsymbol{\xi}_v \\
+&= \sum_{v \in \mathcal{H}} \pi^{\text{sampler}}_v \, \boldsymbol{\xi}_v - \kappa \sum_{v \in \mathcal{H}} \pi^{\text{learner}}_v \, \boldsymbol{\xi}_v \\
+&= \sum_{v \in \mathcal{H}} \left( \pi^{\text{sampler}}_v - \kappa \, \pi^{\text{learner}}_v \right) \boldsymbol{\xi}_v
+\end{aligned}
 $$ {#eq:sc_topk}
+
+The weight in parentheses becomes our reweighting `coef` in the code below.
 
 In practice, this approximation is slotted into standard policy-gradient frameworks.
 An example is shown below:
@@ -1253,6 +1271,98 @@ Still, these changes represent a crucial area of innovation along the path of sc
 | DPPO^P^ [@qi2026dppo] | `token` | `tv` | 0 | 0.2 | `drop` | `ppo` | No importance-ratio clipping. |
 Table: Importance-sampling-based correction methods, adapted from Marek and Ryabinin [@marek2026score]. Superscripts mark the source of each method's bounds: ^P^ is the default from the method's original paper and ^V^ is the verl default [@sheng2024hybridflow]. {#tbl:is_methods}
 :::
+
+#### Score Centering as Training the Sampler
+
+Score Centering aims to achieve a gradient with certain properties for the expected score.
+It then works backwards to choose a loss that achieves this gradient.
+But other losses can also achieve the same gradient and give different interpretations of why score centering is so effective.
+
+Here, we follow Sampler Replay [@aghajohari2026sampler] to show that the full-vocabulary Score Centering gradient is mathematically equivalent to replaying the sampler's logits in the trainer's forward pass.
+This gives rise to an important perspective: RL for LLMs should aim to improve the sampler, not the learner.
+Note that equivalence between Score Centering and replaying logits was shown simultaneously by others ([talk by Yichuan Wang](https://yichuan-w.github.io/asset/talks/rl-reinforce-to-score-centering.html#1), [blog post by Bo Dai](https://stacx-lab.github.io/blog/score-centering/), [blog post by Tufa Labs](https://tufalabs.ai/research/optimizing-the-sampler/)).
+
+First, let's get our full-vocabulary Score Centering objective and its gradient, writing out the scores in @eq:sc_loss:
+
+$$
+\begin{aligned}
+\ell_t &= -A \left( \log \pi^{\text{learner}}_{a_t} - \sum_{v \in \mathcal{V}} \text{sg}\left( \pi^{\text{sampler}}_v \right) \log \pi^{\text{learner}}_v \right) \\
+-\nabla_\theta \ell_t &= A \left( \nabla_\theta \log \pi^{\text{learner}}_{a_t} - \sum_{v \in \mathcal{V}} \pi^{\text{sampler}}_v \, \nabla_\theta \log \pi^{\text{learner}}_v \right)
+\end{aligned}
+$$ {#eq:sc_loss_expanded}
+
+Next, let's look at this gradient not with respect to all parameters $\theta$ but just the logits $\mathbf{z}^{\text{learner}}$ of the learner, where $\pi^{\text{learner}} = \text{softmax}(\mathbf{z}^{\text{learner}})$:
+
+$$
+\begin{aligned}
+-\nabla_{\mathbf{z}^{\text{learner}}} \ell_t &= A \Bigl( \nabla_{\mathbf{z}^{\text{learner}}} \log \text{softmax}(\mathbf{z}^{\text{learner}})_{a_t} \\
+&\qquad - \sum_{v \in \mathcal{V}} \pi^{\text{sampler}}_v \, \nabla_{\mathbf{z}^{\text{learner}}} \log \text{softmax}(\mathbf{z}^{\text{learner}})_v \Bigr)
+\end{aligned}
+$$ {#eq:sc_logit_grad}
+
+To get the vector of gradients for our log-probability $\log \text{softmax}(\mathbf{z})$ at some chosen token $a_t$ or $v$, let's break it down to the gradient with respect to a specific vocabulary index $u$:
+
+$$
+\begin{aligned}
+\frac{\partial}{\partial z_u} \log \text{softmax}(\mathbf{z})_v &= \frac{\partial}{\partial z_u} \log \frac{e^{z_v}}{\sum_{w \in \mathcal{V}} e^{z_w}} \\
+&= \frac{\partial}{\partial z_u} \left( z_v - \log \sum_{w \in \mathcal{V}} e^{z_w} \right) \\
+&= \mathbf{1}[u = v] - \frac{e^{z_u}}{\sum_{w \in \mathcal{V}} e^{z_w}} \\
+&= \mathbf{1}[u = v] - \pi^{\text{learner}}_u
+\end{aligned}
+$$ {#eq:sc_softmax_partial}
+
+Now generalizing to the whole vector $\mathbf{z}$, we get:
+
+$$
+\nabla_{\mathbf{z}} \log \text{softmax}(\mathbf{z})_v = \mathbf{e}_v - \boldsymbol{\pi}^{\text{learner}}, \qquad \mathbf{e}_v = \text{one-hot vector for token } v
+$$ {#eq:sc_softmax_grad}
+
+We can now substitute this into our score centering gradient (@eq:sc_logit_grad):
+
+$$
+\begin{aligned}
+-\nabla_{\mathbf{z}^{\text{learner}}} \ell_t &= A \left( \left( \mathbf{e}_{a_t} - \boldsymbol{\pi}^{\text{learner}} \right) - \sum_{v \in \mathcal{V}} \pi^{\text{sampler}}_v \left( \mathbf{e}_v - \boldsymbol{\pi}^{\text{learner}} \right) \right) \\
+&= A \left( \left( \mathbf{e}_{a_t} - \boldsymbol{\pi}^{\text{learner}} \right) - \left( \sum_{v \in \mathcal{V}} \pi^{\text{sampler}}_v \, \mathbf{e}_v - \sum_{v \in \mathcal{V}} \pi^{\text{sampler}}_v \, \boldsymbol{\pi}^{\text{learner}} \right) \right) \\
+&= A \left( \left( \mathbf{e}_{a_t} - \boldsymbol{\pi}^{\text{learner}} \right) - \left( \underbrace{\sum_{v \in \mathcal{V}} \pi^{\text{sampler}}_v \, \mathbf{e}_v}_{= \, \boldsymbol{\pi}^{\text{sampler}}} - \boldsymbol{\pi}^{\text{learner}} \underbrace{\sum_{v \in \mathcal{V}} \pi^{\text{sampler}}_v}_{= \, 1} \right) \right) \\
+&= A \left( \left( \mathbf{e}_{a_t} - \boldsymbol{\pi}^{\text{learner}} \right) - \left( \boldsymbol{\pi}^{\text{sampler}} - \boldsymbol{\pi}^{\text{learner}} \right) \right) \\
+&= A \left( \mathbf{e}_{a_t} - \boldsymbol{\pi}^{\text{sampler}} \right)
+\end{aligned}
+$$ {#eq:sc_logit_grad_sampler}
+
+The Score Centering gradient is particularly interesting because it actually doesn't contain our training probabilities at all, only the sampler's probabilities.
+Compare this to our objective for on-policy REINFORCE with samples from the learner:
+
+$$
+\begin{aligned}
+\ell^{\text{REINFORCE}}_t &= -A \log \pi^{\text{learner}}_{a_t}, \qquad a_t \sim \pi^{\text{learner}} \\
+-\nabla_{\mathbf{z}^{\text{learner}}} \ell^{\text{REINFORCE}}_t &= A \, \nabla_{\mathbf{z}^{\text{learner}}} \log \text{softmax}(\mathbf{z}^{\text{learner}})_{a_t} \\
+&= A \left( \mathbf{e}_{a_t} - \boldsymbol{\pi}^{\text{learner}} \right)
+\end{aligned}
+$$ {#eq:sc_reinforce_logit_grad}
+
+The on-policy REINFORCE objective is exactly the same as Score Centering, but with the learner, not the sampler.
+So Score Centering is a REINFORCE objective on-policy to the *sampler* but being applied to the *learner's* logits $\mathbf{z}^{\text{learner}}$.
+
+Previous approaches such as TIS have attempted to stay as on-policy as possible to the trainer, but the effectiveness of Score Centering implies a different objective: on-policyness to the sampler, or as Sampler Replay puts it, "train the sampler, not the learner".
+
+We can therefore implement the gradient of Score Centering by getting a forward pass using the sampler's logits $\mathbf{z}^{\text{sampler}}$ but applying the gradient to the learner's logits $\mathbf{z}^{\text{learner}}$.
+To do this, we use a classic trick from the straight-through estimator [@bengio2013estimating]:
+
+$$
+\begin{aligned}
+\tilde{\mathbf{z}} &= \mathbf{z}^{\text{learner}} + \text{sg}\left( \mathbf{z}^{\text{sampler}} - \mathbf{z}^{\text{learner}} \right) \\
+\ell^{\text{replay}}_t &= -A \log \text{softmax}(\tilde{\mathbf{z}})_{a_t} \\
+-\nabla_{\mathbf{z}^{\text{learner}}} \ell^{\text{replay}}_t &= A \left( \mathbf{e}_{a_t} - \text{softmax}(\tilde{\mathbf{z}}) \right) = A \left( \mathbf{e}_{a_t} - \boldsymbol{\pi}^{\text{sampler}} \right)
+\end{aligned}
+$$ {#eq:sc_logit_replay}
+
+Implementing this in code requires simply saving our sampler's logits and using them to set $\tilde{\mathbf{z}}$ in our learner's forward pass.
+
+Note that Score Centering is only applying this replay at the level of logits.
+Empirically, we know that training-inference mismatch happens throughout a network.
+Sampler Replay [@aghajohari2026sampler] therefore proposes to more generally replay the sampler throughout different parts of the learner.
+In hidden states, we replay with the straight-through estimator as shown.
+For stochastic selections, such as expert routing or top-$k$ sampling, we can simply force the learner to use the sampler's chosen experts or top-$k$ tokens, known as Rollout Routing Replay [@ma2025stabilizing] and Keep Sampling Mask [@deepseekai2025v32].
 
 
 
