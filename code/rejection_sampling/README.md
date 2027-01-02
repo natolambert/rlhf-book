@@ -117,7 +117,13 @@ Compare each against the existing `random_*` config with the same shape. The
 rollouts are shared, so the random baseline is the same one the AceMath runs
 use. Before paying for SFT, run `rejection_sampling.diagnostics` on each
 scored cache: the per-row winrate and best-of-N sweep show directly whether
-the reward model separates correct from incorrect completions.
+the reward model separates correct from incorrect completions:
+
+```bash
+# preprocess prints the cache path as "Wrote rollout cache: ..."
+uv run --extra diagnostics python -m rejection_sampling.diagnostics \
+    --cache rejection_sampling/output/rollouts/<hash>.jsonl
+```
 
 One comparison on the default 1k-prompt slice (Qwen3-1.7B, 8 completions per
 prompt, seed 42, one run each). 84.7% of the 8,000 completions were correct,
@@ -130,8 +136,12 @@ reward models apart:
 | `Skywork/Skywork-Reward-V2-Qwen3-0.6B` | 80.0% | +18.8 pts | +14.3 to +23.2 |
 | Book RM (Qwen3-0.6B-Base, 5k UltraFeedback pairs) | 68.8% | +7.6 pts | +2.4 to +12.9 |
 
-A general preference RM still picks correct answers more often than chance,
-but the math-specific RM is clearly stronger. Treat the book RM's small gain
+For scale, always picking the shortest completion is correct on 59.2% of these
+prompts and the longest on 51.6% (by character count).
+
+Both general preference RMs pick correct answers more often than chance, and
+AceMath does best. This does not isolate math training as the reason: AceMath
+has 7B parameters and the other two have 0.6B. Treat the book RM's small gain
 with care: it was trained once, and on RewardBench it scores 60.4% overall
 (Reasoning 62.7%).
 
@@ -152,7 +162,9 @@ Each line is one prompt's scored rollouts:
 If the cache file for the current config already exists, `preprocess.run()`
 and `train.py` skip Stages 1 and 2 entirely. To force a re-run, delete the
 hash file (or change any of: reward model, policy model, dataset slice,
-sampling params, seed, `num_completions_per_prompt`, `max_new_tokens`).
+sampling params, seed, `num_completions_per_prompt`, `max_new_tokens`). For
+`rlhf_book_preference`, the key also covers the saved `reward_head.pt`, so
+retraining the reward model into the same folder triggers a fresh scoring pass.
 
 Stage 1 also writes `rollouts/<rollout_hash>.rollouts.jsonl` (completions,
 no rewards), keyed on the generation settings only. It is kept after scoring,

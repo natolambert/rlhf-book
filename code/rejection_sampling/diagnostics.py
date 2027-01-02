@@ -9,7 +9,8 @@ Three views:
    different parts of the reward distribution?
 2. **Per-row selection winrate** -- on *decidable* prompts (those with a mix
    of correct and incorrect completions), how often does argmax(reward) pick
-   a correct completion vs. a random baseline?
+   a correct completion vs. a random baseline (with a 95% bootstrap interval),
+   and vs. always picking the shortest or longest completion?
 3. **Best-of-N sweep** -- for N = 1..K, what fraction of prompts land at
    least one correct completion in the top-N by reward?
 
@@ -72,6 +73,7 @@ def load_rollouts(path: Path) -> pd.DataFrame:
                     {
                         "prompt_idx": prompt_idx,
                         "completion_idx": comp_idx,
+                        "n_chars": len(completion),
                         "reward": float(reward),
                         "gold": gold,
                         "predicted": predicted,
@@ -102,25 +104,51 @@ def decidable_fraction(df: pd.DataFrame) -> dict[str, int | float]:
     }
 
 
-def per_row_winrate(df: pd.DataFrame, rng: random.Random) -> dict[str, float | int]:
-    """Argmax-reward hit rate vs. random baseline on decidable rows."""
-    top_hits = 0
-    random_hits = 0
-    decidable = 0
+def per_row_winrate(df: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict[str, float | int]:
+    """How often simple picks are correct on decidable rows.
+
+    ``random_hit_rate`` is the exact expected rate of a uniform pick, not one
+    sampled draw. ``gap_ci_low`` / ``gap_ci_high`` bound the argmax-vs-random gap
+    with a 95% bootstrap over prompts. ``pairwise_accuracy`` is the share of
+    (correct, incorrect) pairs from the same prompt where the correct completion
+    has the higher reward (ties count half). The shortest / longest picks go by
+    character count and show what length alone would get.
+    """
+    top, rand, shortest, longest = [], [], [], []
+    wins = 0.0
+    pairs = 0
     for _, grp in df.groupby("prompt_idx"):
-        correct_mask = grp["correct"].to_numpy()
-        if correct_mask.all() or not correct_mask.any():
+        correct = grp["correct"].to_numpy(dtype=bool)
+        if correct.all() or not correct.any():
             continue
-        decidable += 1
-        top_idx = int(np.argmax(grp["reward"].to_numpy()))
-        if correct_mask[top_idx]:
-            top_hits += 1
-        if correct_mask[rng.randrange(len(grp))]:
-            random_hits += 1
-    return {
-        "decidable_prompts": decidable,
-        "top_hit_rate": top_hits / decidable if decidable else float("nan"),
-        "random_hit_rate": random_hits / decidable if decidable else float("nan"),
+        reward = grp["reward"].to_numpy()
+        length = grp["n_chars"].to_numpy()
+        top.append(correct[np.argmax(reward)])
+        rand.append(correct.mean())
+        shortest.append(correct[np.argmin(length)])
+        longest.append(correct[np.argmax(length)])
+        diff = reward[correct][:, None] - reward[~correct][None, :]
+        wins += float((diff > 0).sum() + 0.5 * (diff == 0).sum())
+        pairs += diff.size
+
+    stats: dict[str, float | int] = {"decidable_prompts": len(top)}
+    if not top:
+        keys = ["top_hit_rate", "random_hit_rate", "gap_ci_low", "gap_ci_high"]
+        keys += ["pairwise_accuracy", "shortest_hit_rate", "longest_hit_rate"]
+        return stats | dict.fromkeys(keys, float("nan"))
+
+    gaps = np.array(top, dtype=float) - np.array(rand)
+    rng = np.random.default_rng(seed)
+    boots = [rng.choice(gaps, size=len(gaps), replace=True).mean() for _ in range(n_boot)]
+    low, high = np.percentile(boots, [2.5, 97.5])
+    return stats | {
+        "top_hit_rate": float(np.mean(top)),
+        "random_hit_rate": float(np.mean(rand)),
+        "gap_ci_low": float(low),
+        "gap_ci_high": float(high),
+        "pairwise_accuracy": wins / pairs,
+        "shortest_hit_rate": float(np.mean(shortest)),
+        "longest_hit_rate": float(np.mean(longest)),
     }
 
 
@@ -277,7 +305,15 @@ def print_summary(df: pd.DataFrame, dec: dict, winrate: dict, sweep: pd.DataFram
     print("## Per-row selection (decidable prompts)\n")
     print(f"- argmax(reward) hit rate: **{winrate['top_hit_rate']:.1%}**")
     print(f"- random baseline:         **{winrate['random_hit_rate']:.1%}**")
-    print(f"- gap: **{winrate['top_hit_rate'] - winrate['random_hit_rate']:+.1%}**\n")
+    print(
+        f"- gap: **{winrate['top_hit_rate'] - winrate['random_hit_rate']:+.1%}** "
+        f"(95% CI {winrate['gap_ci_low']:+.1%} to {winrate['gap_ci_high']:+.1%})"
+    )
+    print(f"- within-prompt pairwise accuracy: **{winrate['pairwise_accuracy']:.1%}**")
+    print(
+        f"- length only: shortest **{winrate['shortest_hit_rate']:.1%}**, "
+        f"longest **{winrate['longest_hit_rate']:.1%}**\n"
+    )
 
     print("## Best-of-N sweep\n")
     print(f"| {'n':>3} | {'top_n':>8} | {'random_n':>8} |")
@@ -319,7 +355,7 @@ def main() -> None:
 
     df = load_rollouts(cache_path)
     dec = decidable_fraction(df)
-    winrate = per_row_winrate(df, rng)
+    winrate = per_row_winrate(df)
     sweep = best_of_n_sweep(df, rng)
 
     print_summary(df, dec, winrate, sweep)
