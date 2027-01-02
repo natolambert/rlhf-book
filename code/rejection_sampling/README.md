@@ -91,7 +91,7 @@ whether it still picks correct answers. Two config fields choose the scorer:
 
 | `reward_model_type` | `reward_model_name` | Loaded with |
 |---------------------|---------------------|-------------|
-| `sequence_classification` (default) | A Hub id, e.g. `nvidia/AceMath-7B-RM` or `Skywork/Skywork-Reward-V2-Qwen3-1.7B` | `AutoModelForSequenceClassification`, one output, left padding |
+| `sequence_classification` (default) | A Hub id, e.g. `nvidia/AceMath-7B-RM` or `Skywork/Skywork-Reward-V2-Qwen3-0.6B` | `AutoModelForSequenceClassification`, one output, left padding |
 | `rlhf_book_preference` | A directory written by `reward_models.train_preference_rm` with `save_model: true` | `PreferenceRewardModel.load`, right padding, same tokenization as training |
 
 `reward_use_system_prompt` (default `true`) keeps AceMath's "reason step by

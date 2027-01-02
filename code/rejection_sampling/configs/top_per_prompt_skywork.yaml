@@ -15,7 +15,7 @@ data:
 model_name: Qwen/Qwen3-1.7B
 # A general preference RM instead of the math-specific AceMath. Any
 # AutoModelForSequenceClassification checkpoint with one output works here.
-reward_model_name: Skywork/Skywork-Reward-V2-Qwen3-1.7B
+reward_model_name: Skywork/Skywork-Reward-V2-Qwen3-0.6B
 reward_model_type: sequence_classification
 reward_use_system_prompt: true
 

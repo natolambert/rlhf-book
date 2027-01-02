@@ -7,7 +7,7 @@
 #   * "sequence_classification": any Hub checkpoint that loads with
 #     AutoModelForSequenceClassification and one output (the default,
 #     nvidia/AceMath-7B-RM, or a general preference RM such as
-#     Skywork/Skywork-Reward-V2-Qwen3-1.7B).
+#     Skywork/Skywork-Reward-V2-Qwen3-0.6B).
 #   * "rlhf_book_preference": the Bradley-Terry RM trained in Chapter 5 by
 #     `reward_models.train_preference_rm` and saved with `save_model: true`.
 #
