@@ -47,6 +47,7 @@ CORE_MODULES = [
     "rejection_sampling",
     "rejection_sampling.config",
     "rejection_sampling.preprocess",
+    "rejection_sampling.scoring",
     "rejection_sampling.selection",
     "rejection_sampling.train",
     "rejection_sampling.utils",
