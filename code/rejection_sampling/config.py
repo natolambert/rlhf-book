@@ -29,7 +29,19 @@ class Config(BaseModel):
     data: DatasetConfig
 
     model_name: str = "Qwen/Qwen3-1.7B"
+    # Any reward model that maps (prompt, completion) to one scalar. AceMath is
+    # the default; see "Swapping the reward model" in the README.
     reward_model_name: str = "nvidia/AceMath-7B-RM"
+    # "sequence_classification": a Hub checkpoint loaded with
+    #   AutoModelForSequenceClassification (AceMath, Skywork-Reward-V2, ...).
+    # "rlhf_book_preference": a directory written by
+    #   `reward_models.train_preference_rm` with `save_model: true`.
+    reward_model_type: Literal["sequence_classification", "rlhf_book_preference"] = (
+        "sequence_classification"
+    )
+    # Put the AceMath "reason step by step" system prompt in the scoring chat.
+    # AceMath was trained with it; a general chat RM may not have been.
+    reward_use_system_prompt: bool = True
 
     # Stage 1 — generation
     temperature: float = 0.8

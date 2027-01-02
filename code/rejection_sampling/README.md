@@ -8,7 +8,8 @@ Chapter 9 of [the RLHF Book](https://rlhfbook.com). See the parent
 requirements. The pipeline:
 
 1. Generate `N` rollouts per GSM8K training prompt with `Qwen/Qwen3-1.7B`.
-2. Score every rollout with `nvidia/AceMath-7B-RM`.
+2. Score every rollout with a reward model (`nvidia/AceMath-7B-RM` by default;
+   see [Swapping the reward model](#swapping-the-reward-model)).
 3. Select a subset of (prompt, completion) pairs via one of four selection configs.
 4. SFT `Qwen/Qwen3-1.7B` on the selected subset.
 5. Evaluate exact-match accuracy on the GSM8K test split.
@@ -81,6 +82,69 @@ When W&B logging is enabled, the four runs land in your project as separate runs
 `test_accuracy` scalar you can compare in the dashboard. Pair each selection
 method with its matched random baseline when reading the results.
 
+## Swapping the reward model
+
+AceMath-7B-RM is trained on math solutions, so it is close to a verifier for
+GSM8K. A general preference reward model, trained on chat preferences like
+UltraFeedback, is the more common case in RLHF, and it is an open question
+whether it still picks correct answers. Two config fields choose the scorer:
+
+| `reward_model_type` | `reward_model_name` | Loaded with |
+|---------------------|---------------------|-------------|
+| `sequence_classification` (default) | A Hub id, e.g. `nvidia/AceMath-7B-RM` or `Skywork/Skywork-Reward-V2-Qwen3-0.6B` | `AutoModelForSequenceClassification`, one output, left padding |
+| `rlhf_book_preference` | A directory written by `reward_models.train_preference_rm` with `save_model: true` | `PreferenceRewardModel.load`, right padding, same tokenization as training |
+
+`reward_use_system_prompt` (default `true`) keeps AceMath's "reason step by
+step" system prompt in the scoring chat. Set it to `false` for a reward model
+trained on plain user/assistant turns, such as the book's own.
+
+Ready-made configs:
+
+```bash
+# A general off-the-shelf preference RM
+uv run python -m rejection_sampling.train \
+    --config rejection_sampling/configs/top_per_prompt_skywork.yaml
+
+# The Chapter 5 Bradley-Terry RM: train and save it first
+# (set save_model: true in reward_models/configs/preference_rm.yaml)
+uv run python -m reward_models.train_preference_rm \
+    --config reward_models/configs/preference_rm.yaml
+uv run python -m rejection_sampling.train \
+    --config rejection_sampling/configs/top_per_prompt_book_rm.yaml
+```
+
+Compare each against the existing `random_*` config with the same shape. The
+rollouts are shared, so the random baseline is the same one the AceMath runs
+use. Before paying for SFT, run `rejection_sampling.diagnostics` on each
+scored cache: the per-row winrate and best-of-N sweep show directly whether
+the reward model separates correct from incorrect completions:
+
+```bash
+# preprocess prints the cache path as "Wrote rollout cache: ..."
+uv run --extra diagnostics python -m rejection_sampling.diagnostics \
+    --cache rejection_sampling/output/rollouts/<hash>.jsonl
+```
+
+One comparison on the default 1k-prompt slice (Qwen3-1.7B, 8 completions per
+prompt, seed 42, one run each). 84.7% of the 8,000 completions were correct,
+so only the 250 prompts with a mix of right and wrong answers can tell the
+reward models apart:
+
+| Reward model | argmax(reward) correct on mixed prompts | Gap over random (61.2%) | 95% bootstrap CI |
+|---|---|---|---|
+| `nvidia/AceMath-7B-RM` | 92.4% | +31.2 pts | +27.4 to +34.8 |
+| `Skywork/Skywork-Reward-V2-Qwen3-0.6B` | 80.0% | +18.8 pts | +14.3 to +23.2 |
+| Book RM (Qwen3-0.6B-Base, 5k UltraFeedback pairs) | 67.6% | +6.4 pts | +1.1 to +11.7 |
+
+For scale, always picking the shortest completion is correct on 59.2% of these
+prompts and the longest on 51.6% (by character count).
+
+Both general preference RMs pick correct answers more often than chance, and
+AceMath does best. This does not isolate math training as the reason: AceMath
+has 7B parameters and the other two have 0.6B. Treat the book RM's small gain
+with care: it was trained once, and on RewardBench it scores 60.4% overall
+(Reasoning 62.7%).
+
 ## Cache mechanics
 
 Stage 1 (rollouts) and Stage 2 (scoring) are expensive; selection is cheap.
@@ -98,7 +162,14 @@ Each line is one prompt's scored rollouts:
 If the cache file for the current config already exists, `preprocess.run()`
 and `train.py` skip Stages 1 and 2 entirely. To force a re-run, delete the
 hash file (or change any of: reward model, policy model, dataset slice,
-sampling params, seed, `num_completions_per_prompt`, `max_new_tokens`).
+sampling params, seed, `num_completions_per_prompt`, `max_new_tokens`). For
+`rlhf_book_preference`, the key also covers the saved `reward_head.pt`, so
+retraining the reward model into the same folder triggers a fresh scoring pass.
+
+Stage 1 also writes `rollouts/<rollout_hash>.rollouts.jsonl` (completions,
+no rewards), keyed on the generation settings only. It is kept after scoring,
+so a config that changes only the reward model reuses the same completions
+and reruns Stage 2 alone.
 
 The `rejection_sampling/output/` directory is gitignored.
 

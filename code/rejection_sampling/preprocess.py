@@ -9,13 +9,10 @@ from pathlib import Path
 import torch
 from datasets import load_dataset
 from rich.console import Console
-from transformers import (
-    AutoModelForSequenceClassification,
-    AutoTokenizer,
-    GenerationConfig,
-)
+from transformers import GenerationConfig
 
 from .config import Config, load_config
+from .scoring import RewardScorer, load_reward_scorer
 from .utils import (
     ACEMATH_SYSTEM_PROMPT,
     answers_match,
@@ -24,10 +21,10 @@ from .utils import (
     extract_gsm8k_answer,
     format_gsm8k_gold,
     free_memory,
-    get_attn_implementation,
     load_model,
     progress_bar,
     resolve_device,
+    rollout_key,
     seed_everything,
 )
 
@@ -111,41 +108,8 @@ def generate_completions(
     return all_completions
 
 
-def load_reward_model(cfg: Config, device: torch.device):
-    """Load AceMath-7B-RM with a single-scalar regression head."""
-    attn_impl = get_attn_implementation()
-    tokenizer = AutoTokenizer.from_pretrained(cfg.reward_model_name, trust_remote_code=True)
-    if tokenizer.pad_token is None:
-        tokenizer.pad_token = tokenizer.eos_token
-    model = AutoModelForSequenceClassification.from_pretrained(
-        cfg.reward_model_name,
-        num_labels=1,
-        torch_dtype=torch.bfloat16,
-        trust_remote_code=True,
-        attn_implementation=attn_impl,
-    )
-    # LlamaForSequenceClassification reads model.config.pad_token_id inside
-    # its forward pass — setting it on the tokenizer alone is not enough and
-    # it raises "Cannot handle batch sizes > 1 if no padding token is defined".
-    if model.config.pad_token_id is None:
-        model.config.pad_token_id = tokenizer.pad_token_id
-    model = model.to(device)
-    model.eval()
-    return model, tokenizer
-
-
-def _build_scoring_chat(question: str, completion: str, tokenizer) -> str:
-    chat = [
-        {"role": "system", "content": ACEMATH_SYSTEM_PROMPT},
-        {"role": "user", "content": question},
-        {"role": "assistant", "content": completion},
-    ]
-    return tokenizer.apply_chat_template(chat, tokenize=False, add_generation_prompt=False)
-
-
 def score_rollouts(
-    rm,
-    rm_tokenizer,
+    scorer: RewardScorer,
     prompts: list[Prompt],
     completions: list[list[str]],
     cfg: Config,
@@ -157,19 +121,10 @@ def score_rollouts(
     flat: list[tuple[int, int, list[int]]] = []
     for i, prompt in enumerate(prompts):
         for j, completion in enumerate(completions[i]):
-            chat_str = _build_scoring_chat(prompt["question"], completion, rm_tokenizer)
-            # Chat template already inserts special tokens; encoding with
-            # add_special_tokens=True would double-prepend them.
-            ids = rm_tokenizer.encode(chat_str, add_special_tokens=False)
-            flat.append((i, j, ids))
+            flat.append((i, j, scorer.encode(prompt["question"], completion)))
     flat.sort(key=lambda item: len(item[2]))
 
-    pad_id = (
-        rm_tokenizer.pad_token_id
-        if rm_tokenizer.pad_token_id is not None
-        else rm_tokenizer.eos_token_id
-    )
-    rewards: list[list[float]] = [[0.0] * cfg.num_completions_per_prompt for _ in prompts]
+    rewards: list[list[float]] = [[0.0] * len(completions[i]) for i in range(len(prompts))]
 
     with progress_bar(console) as progress:
         total_batches = (len(flat) + cfg.score_batch_size - 1) // cfg.score_batch_size
@@ -177,26 +132,9 @@ def score_rollouts(
 
         for start in range(0, len(flat), cfg.score_batch_size):
             batch = flat[start : start + cfg.score_batch_size]
-            max_len = max(len(item[2]) for item in batch)
-
-            # Left-pad so the last hidden state (which holds the reward) is
-            # at the rightmost position regardless of sequence length.
-            input_ids = torch.full(
-                (len(batch), max_len), pad_id, dtype=torch.long, device=rm.device
-            )
-            attention_mask = torch.zeros((len(batch), max_len), dtype=torch.long, device=rm.device)
-            for row, (_, _, ids) in enumerate(batch):
-                pad_len = max_len - len(ids)
-                input_ids[row, pad_len:] = torch.tensor(ids, dtype=torch.long, device=rm.device)
-                attention_mask[row, pad_len:] = 1
-
-            with torch.no_grad():
-                outputs = rm(input_ids=input_ids, attention_mask=attention_mask)
-            scores = outputs.logits[:, 0].float().cpu().tolist()
-
+            scores = scorer.score([ids for _, _, ids in batch])
             for (prompt_idx, completion_idx, _), score in zip(batch, scores, strict=True):
                 rewards[prompt_idx][completion_idx] = score
-
             progress.update(task, advance=1)
 
     return rewards
@@ -207,8 +145,12 @@ def rollouts_path(cfg: Config) -> Path:
 
 
 def rollouts_intermediate_path(cfg: Config) -> Path:
-    """Pre-scoring intermediate cache (rollouts only, no rewards)."""
-    return Path(cfg.output_dir) / "rollouts" / f"{cache_key(cfg)}.rollouts.jsonl"
+    """Pre-scoring cache (rollouts only, no rewards).
+
+    Keyed on the generation settings alone, so scoring the same rollouts with
+    a different reward model skips Stage 1.
+    """
+    return Path(cfg.output_dir) / "rollouts" / f"{rollout_key(cfg)}.rollouts.jsonl"
 
 
 def _write_rollouts_intermediate(
@@ -281,13 +223,16 @@ def run(cfg: Config) -> Path:
 
     # Stage 2: scoring.
     rm_device = resolve_device(cfg.reward_model_device_id, cfg.device)
-    console.print(f"[dim]Stage 2: loading reward model ({cfg.reward_model_name})[/dim]")
-    rm, rm_tokenizer = load_reward_model(cfg, rm_device)
+    console.print(
+        f"[dim]Stage 2: loading reward model ({cfg.reward_model_name}, "
+        f"{cfg.reward_model_type})[/dim]"
+    )
+    scorer = load_reward_scorer(cfg, rm_device)
     console.print(f"[dim]VRAM after reward-model load: {cuda_memory_gb():.2f} GB[/dim]")
 
-    rewards = score_rollouts(rm, rm_tokenizer, prompts, completions, cfg, console)
+    rewards = score_rollouts(scorer, prompts, completions, cfg, console)
 
-    del rm, rm_tokenizer
+    del scorer
     free_memory()
 
     # Atomic write: .tmp -> rename.
@@ -322,8 +267,8 @@ def run(cfg: Config) -> Path:
         f"(prompts where selection strategy can matter)[/dim]"
     )
 
-    # Drop the intermediate now that the final cache is on disk.
-    intermediate_path.unlink(missing_ok=True)
+    # The rollouts-only file is kept on purpose: it lets another reward model
+    # score the same completions without regenerating them.
 
     return cache_path
 

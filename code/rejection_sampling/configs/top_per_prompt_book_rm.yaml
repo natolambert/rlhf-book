@@ -1,0 +1,59 @@
+# top_per_prompt, scored by the preference RM trained in Chapter 5
+# (reward_models/train_preference_rm.py, Qwen3-0.6B-Base on UltraFeedback).
+# Compare against random_per_prompt.yaml.
+# Generation params match the AceMath configs, so the rollouts-only cache
+# (output/rollouts/<hash>.rollouts.jsonl) is reused and only scoring reruns.
+
+data:
+  name: openai/gsm8k
+  subset: main
+  train_split: train
+  test_split: test
+  max_train_samples: 1000
+  max_test_samples: 200
+
+model_name: Qwen/Qwen3-1.7B
+# The Bradley-Terry RM from Chapter 5. Train it first with
+#   uv run python -m reward_models.train_preference_rm \
+#     --config reward_models/configs/preference_rm.yaml
+# after setting `save_model: true`; it is written to ./outputs/preference_rm.
+reward_model_name: ./outputs/preference_rm
+reward_model_type: rlhf_book_preference
+# The book RM was trained on user/assistant turns with no system prompt.
+reward_use_system_prompt: false
+
+# Stage 1 — generation
+temperature: 0.8
+top_p: 0.95
+top_k: 20
+min_p: 0.0
+max_new_tokens: 512
+num_completions_per_prompt: 8
+rollout_batch_size: 8
+
+# Stage 2 — scoring
+score_batch_size: 2
+
+# Stage 3a — selection
+selection:
+  strategy: top_per_prompt
+
+# Stage 3b — SFT
+lr: 5.0e-6
+num_epochs: 2
+train_batch_size: 2
+batch_acc: 4
+max_norm: 1.0
+max_seq_length: 1024
+
+# Stage 3c — eval
+eval_temperature: 0.0
+eval_max_new_tokens: 512
+
+seed: 42
+model_device_id: 0
+reward_model_device_id: 0
+output_dir: ./rejection_sampling/output
+save_checkpoint: false
+wandb_project: rlhf-book
+wandb_run_name: rs_top_per_prompt_book_rm_gsm8k

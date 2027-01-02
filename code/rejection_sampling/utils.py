@@ -7,6 +7,7 @@ import os
 import platform
 import random
 import re
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -142,14 +143,8 @@ def cuda_memory_gb() -> float:
     return torch.cuda.memory_allocated() / 1e9
 
 
-def cache_key(cfg: Config) -> str:
-    """Hash of every field that affects the rollout cache.
-
-    Selection strategy is excluded — all strategies share the same cache and
-    only differ in how they pick training pairs from it.
-    """
-    payload = {
-        "reward_model_name": cfg.reward_model_name,
+def _generation_payload(cfg: Config) -> dict[str, Any]:
+    return {
         "model_name": cfg.model_name,
         "dataset_name": cfg.data.name,
         "dataset_subset": cfg.data.subset,
@@ -163,8 +158,44 @@ def cache_key(cfg: Config) -> str:
         "max_new_tokens": cfg.max_new_tokens,
         "seed": cfg.seed,
     }
+
+
+def _hash(payload: dict[str, Any]) -> str:
     blob = json.dumps(payload, sort_keys=True).encode("utf-8")
     return hashlib.sha256(blob).hexdigest()[:16]
+
+
+def rollout_key(cfg: Config) -> str:
+    """Hash of the fields that affect Stage 1 (generation) only.
+
+    Scoring the same rollouts with a different reward model reuses this cache.
+    """
+    return _hash(_generation_payload(cfg))
+
+
+def cache_key(cfg: Config) -> str:
+    """Hash of every field that affects the scored rollout cache.
+
+    Selection strategy is excluded — all strategies share the same cache and
+    only differ in how they pick training pairs from it. The reward-model type
+    and system-prompt flag only enter the hash when they differ from the
+    defaults, so caches written before those options existed keep their key.
+
+    A book RM is named by a local folder that retraining overwrites, so the hash
+    also covers its saved reward head (small, and changed by any retraining).
+    """
+    payload = {"reward_model_name": cfg.reward_model_name, **_generation_payload(cfg)}
+    if cfg.reward_model_type != "sequence_classification":
+        payload["reward_model_type"] = cfg.reward_model_type
+        head = Path(cfg.reward_model_name) / "reward_head.pt"
+        if not head.exists():
+            raise FileNotFoundError(
+                f"{head} not found. Train the reward model first with save_model: true."
+            )
+        payload["reward_head_sha256"] = hashlib.sha256(head.read_bytes()).hexdigest()
+    if not cfg.reward_use_system_prompt:
+        payload["reward_use_system_prompt"] = False
+    return _hash(payload)
 
 
 def format_gsm8k_gold(answer_field: str) -> str:
