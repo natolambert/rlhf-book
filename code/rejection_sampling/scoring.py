@@ -126,8 +126,8 @@ def _load_rlhf_book_preference(cfg: Config, device: torch.device) -> RewardScore
         return list(tokenize_messages(tokenizer, messages)["input_ids"])
 
     def forward(input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-        with torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
-            return model.get_reward(input_ids, attention_mask)
+        # No BF16 autocast, as in eval_rewardbench: it rounds rewards, so close ones tie.
+        return model.get_reward(input_ids, attention_mask)
 
     return RewardScorer(
         name=cfg.reward_model_name,
