@@ -119,6 +119,22 @@ use. Before paying for SFT, run `rejection_sampling.diagnostics` on each
 scored cache: the per-row winrate and best-of-N sweep show directly whether
 the reward model separates correct from incorrect completions.
 
+One comparison on the default 1k-prompt slice (Qwen3-1.7B, 8 completions per
+prompt, seed 42, one run each). 84.7% of the 8,000 completions were correct,
+so only the 250 prompts with a mix of right and wrong answers can tell the
+reward models apart:
+
+| Reward model | argmax(reward) correct on mixed prompts | Gap over random (61.2%) | 95% bootstrap CI |
+|---|---|---|---|
+| `nvidia/AceMath-7B-RM` | 92.4% | +31.2 pts | +27.4 to +34.8 |
+| `Skywork/Skywork-Reward-V2-Qwen3-0.6B` | 80.0% | +18.8 pts | +14.3 to +23.2 |
+| Book RM (Qwen3-0.6B-Base, 5k UltraFeedback pairs) | 68.8% | +7.6 pts | +2.4 to +12.9 |
+
+A general preference RM still picks correct answers more often than chance,
+but the math-specific RM is clearly stronger. Treat the book RM's small gain
+with care: it was trained once, and on RewardBench it scores 60.4% overall
+(Reasoning 62.7%).
+
 ## Cache mechanics
 
 Stage 1 (rollouts) and Stage 2 (scoring) are expensive; selection is cheap.
