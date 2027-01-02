@@ -134,7 +134,7 @@ reward models apart:
 |---|---|---|---|
 | `nvidia/AceMath-7B-RM` | 92.4% | +31.2 pts | +27.4 to +34.8 |
 | `Skywork/Skywork-Reward-V2-Qwen3-0.6B` | 80.0% | +18.8 pts | +14.3 to +23.2 |
-| Book RM (Qwen3-0.6B-Base, 5k UltraFeedback pairs) | 68.8% | +7.6 pts | +2.4 to +12.9 |
+| Book RM (Qwen3-0.6B-Base, 5k UltraFeedback pairs) | 67.6% | +6.4 pts | +1.1 to +11.7 |
 
 For scale, always picking the shortest completion is correct on 59.2% of these
 prompts and the longest on 51.6% (by character count).
