@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
 import torch
 import yaml
 from rich.console import Console
@@ -23,6 +24,13 @@ CONFIG_DIR = Path(__file__).resolve().parents[1] / "rejection_sampling" / "confi
 def load(name: str) -> Config:
     with open(CONFIG_DIR / name) as f:
         return Config(**yaml.safe_load(f))
+
+
+def load_book_rm(folder: Path, head: bytes = b"head") -> Config:
+    """The book RM config pointed at a stand-in for a saved reward model."""
+    (folder / "reward_head.pt").write_bytes(head)
+    cfg = load("top_per_prompt_book_rm.yaml")
+    return cfg.model_copy(update={"reward_model_name": str(folder)})
 
 
 def legacy_cache_key(cfg: Config) -> str:
@@ -52,19 +60,31 @@ def test_acemath_cache_key_is_unchanged() -> None:
         assert cache_key(cfg) == legacy_cache_key(cfg)
 
 
-def test_swapping_the_reward_model_reuses_rollouts_but_not_scores() -> None:
+def test_swapping_the_reward_model_reuses_rollouts_but_not_scores(tmp_path: Path) -> None:
     acemath = load("top_per_prompt.yaml")
-    for name in ["top_per_prompt_skywork.yaml", "top_per_prompt_book_rm.yaml"]:
-        other = load(name)
+    for other in [load("top_per_prompt_skywork.yaml"), load_book_rm(tmp_path)]:
         assert rollout_key(other) == rollout_key(acemath)
         assert cache_key(other) != cache_key(acemath)
 
 
-def test_reward_model_type_and_system_prompt_enter_the_cache_key() -> None:
-    cfg = load("top_per_prompt.yaml")
-    book = cfg.model_copy(update={"reward_model_type": "rlhf_book_preference"})
-    no_system = cfg.model_copy(update={"reward_use_system_prompt": False})
-    assert len({cache_key(cfg), cache_key(book), cache_key(no_system)}) == 3
+def test_reward_model_type_and_system_prompt_enter_the_cache_key(tmp_path: Path) -> None:
+    book = load_book_rm(tmp_path)
+    hub = book.model_copy(update={"reward_model_type": "sequence_classification"})
+    with_system = book.model_copy(update={"reward_use_system_prompt": True})
+    assert len({cache_key(book), cache_key(hub), cache_key(with_system)}) == 3
+
+
+def test_retraining_the_book_rm_in_place_changes_the_cache_key(tmp_path: Path) -> None:
+    first = cache_key(load_book_rm(tmp_path, head=b"first run"))
+    assert cache_key(load_book_rm(tmp_path, head=b"first run")) == first
+    assert cache_key(load_book_rm(tmp_path, head=b"second run")) != first
+
+
+def test_missing_book_rm_fails_before_generation(tmp_path: Path) -> None:
+    cfg = load("top_per_prompt_book_rm.yaml")
+    cfg = cfg.model_copy(update={"reward_model_name": str(tmp_path / "missing")})
+    with pytest.raises(FileNotFoundError, match="save_model: true"):
+        cache_key(cfg)
 
 
 def test_scoring_messages_system_prompt_is_optional() -> None:

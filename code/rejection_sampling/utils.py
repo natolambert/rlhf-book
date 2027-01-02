@@ -7,6 +7,7 @@ import os
 import platform
 import random
 import re
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -179,10 +180,19 @@ def cache_key(cfg: Config) -> str:
     only differ in how they pick training pairs from it. The reward-model type
     and system-prompt flag only enter the hash when they differ from the
     defaults, so caches written before those options existed keep their key.
+
+    A book RM is named by a local folder that retraining overwrites, so the hash
+    also covers its saved reward head (small, and changed by any retraining).
     """
     payload = {"reward_model_name": cfg.reward_model_name, **_generation_payload(cfg)}
     if cfg.reward_model_type != "sequence_classification":
         payload["reward_model_type"] = cfg.reward_model_type
+        head = Path(cfg.reward_model_name) / "reward_head.pt"
+        if not head.exists():
+            raise FileNotFoundError(
+                f"{head} not found. Train the reward model first with save_model: true."
+            )
+        payload["reward_head_sha256"] = hashlib.sha256(head.read_bytes()).hexdigest()
     if not cfg.reward_use_system_prompt:
         payload["reward_use_system_prompt"] = False
     return _hash(payload)
